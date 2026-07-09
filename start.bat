@@ -32,6 +32,12 @@ if %errorlevel% neq 0 (
 
 :: Launch
 echo Starting Tauri dev server...
+
+:: Fix PATH: ensure Rust's bundled MinGW tools come before any broken system MinGW
+if exist "%USERPROFILE%\.rustup\toolchains\stable-x86_64-pc-windows-gnu\lib\rustlib\x86_64-pc-windows-gnu\bin\self-contained" (
+    set "PATH=%USERPROFILE%\.rustup\toolchains\stable-x86_64-pc-windows-gnu\lib\rustlib\x86_64-pc-windows-gnu\bin\self-contained;%USERPROFILE%\.rustup\toolchains\stable-x86_64-pc-windows-gnu\lib\rustlib\x86_64-pc-windows-gnu\bin;%PATH%"
+)
+
 npm run dev
 
 if %errorlevel% neq 0 (

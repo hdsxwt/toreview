@@ -51,4 +51,38 @@ mod tests {
         assert_eq!(inherit_priority(3), 4);
         assert_eq!(inherit_priority(4), 4);
     }
+
+    #[test]
+    fn test_inherit_priority_clamps_at_4() {
+        // Any value should clamp: min(parent+1, 4)
+        assert_eq!(inherit_priority(5), 4);
+        assert_eq!(inherit_priority(10), 4);
+    }
+
+    #[test]
+    fn test_review_dates_all_increasing() {
+        let dates = generate_review_dates("2026-06-01");
+        for w in dates.windows(2) {
+            assert!(w[1].date > w[0].date, "dates must be strictly increasing");
+        }
+    }
+
+    #[test]
+    fn test_review_dates_day_numbers() {
+        let dates = generate_review_dates("2026-06-01");
+        assert_eq!(dates.iter().map(|d| d.day_number).collect::<Vec<_>>(), vec![1, 2, 4, 7, 15, 30]);
+    }
+
+    #[test]
+    #[should_panic(expected = "Invalid start date format")]
+    fn test_invalid_date_format_panics() {
+        generate_review_dates("not-a-date");
+    }
+
+    #[test]
+    fn test_leap_year_boundary() {
+        // 2024-02-28 + day 1 = 2024-02-29 (leap day)
+        let dates = generate_review_dates("2024-02-28");
+        assert_eq!(dates[0].date, "2024-02-29");
+    }
 }

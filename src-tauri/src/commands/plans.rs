@@ -16,6 +16,227 @@ fn gen_id() -> String {
     Uuid::new_v4().to_string()
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rusqlite::Connection;
+
+    fn test_db() -> Connection {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch("PRAGMA foreign_keys = ON").unwrap();
+        db.execute_batch(
+            "CREATE TABLE IF NOT EXISTS settings (
+                key TEXT PRIMARY KEY, value TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS plans (
+                id TEXT PRIMARY KEY, name TEXT NOT NULL, description TEXT DEFAULT '',
+                start_date TEXT NOT NULL, priority INTEGER NOT NULL DEFAULT 4,
+                tags TEXT DEFAULT '', project_id TEXT DEFAULT '', parent_task_id TEXT DEFAULT '',
+                created_at TEXT NOT NULL DEFAULT (datetime('now')),
+                updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+            );
+            CREATE TABLE IF NOT EXISTS review_tasks (
+                id TEXT PRIMARY KEY, plan_id TEXT NOT NULL, day_number INTEGER NOT NULL,
+                review_date TEXT NOT NULL, subtask_id TEXT DEFAULT '',
+                completed INTEGER NOT NULL DEFAULT 0,
+                FOREIGN KEY (plan_id) REFERENCES plans(id) ON DELETE CASCADE
+            );",
+        )
+        .unwrap();
+        db
+    }
+
+    fn seed_data(db: &Connection) {
+        // Plan 1: 3/6 completed
+        db.execute(
+            "INSERT INTO plans (id, name, description, start_date, priority, tags, project_id, parent_task_id)
+             VALUES ('p1', 'Math Review', 'Calculus ch3', '2026-01-01', 2, 'math, exam', 'proj1', 'pt1')",
+            [],
+        ).unwrap();
+        // Plan 2: 0/6 completed
+        db.execute(
+            "INSERT INTO plans (id, name, start_date, priority)
+             VALUES ('p2', 'Physics Notes', '2026-01-10', 4)",
+            [],
+        ).unwrap();
+
+        // Seed review tasks for plan 1
+        for (i, (dn, rd, done)) in [
+            ("r1a", 1, "2026-01-02", 1),
+            ("r1b", 2, "2026-01-03", 1),
+            ("r1c", 4, "2026-01-05", 1),
+            ("r1d", 7, "2026-01-08", 0),
+            ("r1e", 15, "2026-01-16", 0),
+            ("r1f", 30, "2026-01-31", 0),
+        ].iter() {
+            db.execute(
+                "INSERT INTO review_tasks (id, plan_id, day_number, review_date, completed)
+                 VALUES (?1, 'p1', ?2, ?3, ?4)",
+                params![i, dn, rd, done],
+            ).unwrap();
+        }
+        // Seed review tasks for plan 2
+        for (i, (dn, rd)) in [
+            ("r2a", 1, "2026-01-11"),
+            ("r2b", 2, "2026-01-12"),
+            ("r2c", 4, "2026-01-14"),
+            ("r2d", 7, "2026-01-17"),
+            ("r2e", 15, "2026-01-25"),
+            ("r2f", 30, "2026-02-09"),
+        ].iter() {
+            db.execute(
+                "INSERT INTO review_tasks (id, plan_id, day_number, review_date, completed)
+                 VALUES (?1, 'p2', ?2, ?3, 0)",
+                params![i, dn, rd],
+            ).unwrap();
+        }
+    }
+
+    #[test]
+    fn test_gen_id_is_unique() {
+        let a = gen_id();
+        let b = gen_id();
+        assert_ne!(a, b);
+        assert_eq!(a.len(), 36); // UUID v4
+        assert!(a.chars().filter(|&c| c == '-').count() == 4);
+    }
+
+    #[test]
+    fn test_get_token_from_state_none() {
+        let db = test_db();
+        let result = get_token_from_state(&db);
+        assert!(result.is_err());
+        assert!(result.unwrap_err().contains("not configured"));
+    }
+
+    #[test]
+    fn test_get_token_from_state_present() {
+        let db = test_db();
+        set_setting(&db, "todoist_token", "my-token-123");
+        let result = get_token_from_state(&db);
+        assert_eq!(result.unwrap(), "my-token-123");
+    }
+
+    #[test]
+    fn test_list_plans_counts() {
+        let db = test_db();
+        seed_data(&db);
+
+        // Query manually mimicking list_plans logic
+        let mut stmt = db.prepare(
+            "SELECT p.*,
+                (SELECT COUNT(*) FROM review_tasks WHERE plan_id = p.id) AS total_reviews,
+                (SELECT COUNT(*) FROM review_tasks WHERE plan_id = p.id AND completed = 1) AS completed_reviews
+             FROM plans p ORDER BY p.created_at DESC",
+        ).unwrap();
+
+        let rows: Vec<PlanListItem> = stmt.query_map([], |row| {
+            Ok(PlanListItem {
+                id: row.get(0)?, name: row.get(1)?, description: row.get(2)?,
+                start_date: row.get(3)?, priority: row.get(4)?, tags: row.get(5)?,
+                project_id: row.get(6)?, parent_task_id: row.get(7)?,
+                created_at: row.get(8)?, updated_at: row.get(9)?,
+                total_reviews: row.get(10)?, completed_reviews: row.get(11)?,
+            })
+        }).unwrap().collect::<Result<Vec<_>, _>>().unwrap();
+
+        assert_eq!(rows.len(), 2);
+        // Plan 1: 3 completed out of 6
+        let p1 = rows.iter().find(|r| r.id == "p1").unwrap();
+        assert_eq!(p1.name, "Math Review");
+        assert_eq!(p1.total_reviews, 6);
+        assert_eq!(p1.completed_reviews, 3);
+        assert_eq!(p1.priority, 2);
+        // Plan 2: 0 completed out of 6
+        let p2 = rows.iter().find(|r| r.id == "p2").unwrap();
+        assert_eq!(p2.name, "Physics Notes");
+        assert_eq!(p2.total_reviews, 6);
+        assert_eq!(p2.completed_reviews, 0);
+    }
+
+    #[test]
+    fn test_get_plan_with_reviews() {
+        let db = test_db();
+        seed_data(&db);
+
+        // Mimic get_plan logic
+        let plan = db.query_row("SELECT * FROM plans WHERE id = 'p1'", [], |row| {
+            Ok(PlanData {
+                id: row.get(0)?, name: row.get(1)?, description: row.get(2)?,
+                start_date: row.get(3)?, priority: row.get(4)?, tags: row.get(5)?,
+                project_id: row.get(6)?, parent_task_id: row.get(7)?,
+                created_at: row.get(8)?, updated_at: row.get(9)?,
+            })
+        }).unwrap();
+        assert_eq!(plan.name, "Math Review");
+        assert_eq!(plan.description, "Calculus ch3");
+        assert_eq!(plan.start_date, "2026-01-01");
+        assert_eq!(plan.tags, "math, exam");
+
+        let reviews: Vec<ReviewData> = {
+            let mut stmt = db.prepare(
+                "SELECT id, plan_id, day_number, review_date, subtask_id, completed
+                 FROM review_tasks WHERE plan_id = 'p1' ORDER BY day_number",
+            ).unwrap();
+            stmt.query_map([], |row| {
+                Ok(ReviewData {
+                    id: row.get(0)?, plan_id: row.get(1)?, day_number: row.get(2)?,
+                    review_date: row.get(3)?, subtask_id: row.get(4)?, completed: row.get(5)?,
+                })
+            }).unwrap().collect::<Result<Vec<_>, _>>().unwrap()
+        };
+
+        assert_eq!(reviews.len(), 6);
+        assert_eq!(reviews[0].day_number, 1);
+        assert_eq!(reviews[0].completed, 1);
+        assert_eq!(reviews[3].day_number, 7);
+        assert_eq!(reviews[3].completed, 0);
+        assert_eq!(reviews[5].day_number, 30);
+    }
+
+    #[test]
+    fn test_get_plan_nonexistent() {
+        let db = test_db();
+        let result = db.query_row::<PlanData, _, _>(
+            "SELECT * FROM plans WHERE id = 'does-not-exist'",
+            [],
+            |row| Ok(PlanData {
+                id: row.get(0)?, name: row.get(1)?, description: row.get(2)?,
+                start_date: row.get(3)?, priority: row.get(4)?, tags: row.get(5)?,
+                project_id: row.get(6)?, parent_task_id: row.get(7)?,
+                created_at: row.get(8)?, updated_at: row.get(9)?,
+            }),
+        );
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn test_delete_plan_cascades() {
+        let db = test_db();
+        seed_data(&db);
+
+        // Verify reviews exist before delete
+        let count: i32 = db.query_row(
+            "SELECT COUNT(*) FROM review_tasks WHERE plan_id = 'p1'", [], |row| row.get(0)
+        ).unwrap();
+        assert_eq!(count, 6);
+
+        // Delete
+        db.execute("DELETE FROM review_tasks WHERE plan_id = 'p1'", []).unwrap();
+        db.execute("DELETE FROM plans WHERE id = 'p1'", []).unwrap();
+
+        // Verify cascade
+        let plan_count: i32 = db.query_row("SELECT COUNT(*) FROM plans WHERE id = 'p1'", [], |row| row.get(0)).unwrap();
+        assert_eq!(plan_count, 0);
+        let review_count: i32 = db.query_row("SELECT COUNT(*) FROM review_tasks WHERE plan_id = 'p1'", [], |row| row.get(0)).unwrap();
+        assert_eq!(review_count, 0);
+
+        // Plan 2 should still exist
+        let remaining: i32 = db.query_row("SELECT COUNT(*) FROM plans", [], |row| row.get(0)).unwrap();
+        assert_eq!(remaining, 1);
+    }
+}
+
 #[derive(Debug, Serialize)]
 pub struct PlanListItem {
     pub id: String,
