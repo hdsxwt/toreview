@@ -45,7 +45,7 @@ export default function SettingsPage({ onTokenSet }: { onTokenSet: () => void })
 
   async function handleProjectChange(projectId: string) {
     setDefaultProject(projectId)
-    await invoke('set_default_project', { projectId })
+    await invoke('set_default_project', { project_id: projectId })
   }
 
   return (

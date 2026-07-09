@@ -44,7 +44,7 @@ export default function PlanList() {
 
   async function handleDelete(id: string) {
     setDeletingId(id)
-    await invoke('delete_plan', { planId: id })
+    await invoke('delete_plan', { plan_id: id })
     setDeletingId(null)
     loadPlans()
   }

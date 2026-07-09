@@ -22,7 +22,7 @@ export default function PlanDetail() {
 
   async function loadPlan() {
     if (!id) return
-    const data = await invoke<{ plan: PlanData; reviews: ReviewData[] }>('get_plan', { planId: id })
+    const data = await invoke<{ plan: PlanData; reviews: ReviewData[] }>('get_plan', { plan_id: id })
     setPlan(data.plan)
     setReviews(data.reviews)
     setLoading(false)
@@ -31,16 +31,16 @@ export default function PlanDetail() {
   async function handleSync() {
     if (!id) return
     setSyncing(true)
-    const updated = await invoke<ReviewData[]>('sync_plan', { planId: id })
+    const updated = await invoke<ReviewData[]>('sync_plan', { plan_id: id })
     setReviews(updated)
     setSyncing(false)
   }
 
   async function handleToggle(reviewId: string) {
     setTogglingId(reviewId)
-    await invoke('toggle_review', { reviewId })
+    await invoke('toggle_review', { review_id: reviewId })
     if (id) {
-      const updated = await invoke<ReviewData[]>('sync_plan', { planId: id })
+      const updated = await invoke<ReviewData[]>('sync_plan', { plan_id: id })
       setReviews(updated)
     }
     setTogglingId(null)
