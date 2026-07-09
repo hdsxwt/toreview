@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { HashRouter, Routes, Route, NavLink, Navigate } from 'react-router-dom'
 import { Settings, ListTodo, BarChart3 } from 'lucide-react'
+import { invoke } from '@tauri-apps/api/core'
 import SettingsPage from './pages/Settings'
 import PlanList from './pages/PlanList'
 import PlanDetail from './pages/PlanDetail'
@@ -10,7 +11,7 @@ export default function App() {
   const [hasToken, setHasToken] = useState<boolean | null>(null)
 
   useEffect(() => {
-    window.api.getToken().then(t => setHasToken(!!t))
+    invoke<string>('get_token').then(t => setHasToken(!!t))
   }, [])
 
   if (hasToken === null) return null

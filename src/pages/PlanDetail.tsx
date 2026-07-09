@@ -1,7 +1,9 @@
-﻿import { useState, useEffect } from 'react'
+import { useState, useEffect } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { ArrowLeft, RefreshCw, Loader2, CheckCircle2, Circle } from 'lucide-react'
-import type { PlanData, ReviewData } from '../../preload/index'
+import { invoke } from '@tauri-apps/api/core'
+import type { PlanData, ReviewData } from '../types'
+
 import { format, differenceInDays, isToday, isPast } from 'date-fns'
 
 export default function PlanDetail() {
@@ -20,7 +22,7 @@ export default function PlanDetail() {
 
   async function loadPlan() {
     if (!id) return
-    const data = await window.api.getPlan(id)
+    const data = await invoke<{ plan: PlanData; reviews: ReviewData[] }>('get_plan', { planId: id })
     setPlan(data.plan)
     setReviews(data.reviews)
     setLoading(false)
@@ -29,16 +31,16 @@ export default function PlanDetail() {
   async function handleSync() {
     if (!id) return
     setSyncing(true)
-    const updated = await window.api.syncPlan(id)
+    const updated = await invoke<ReviewData[]>('sync_plan', { planId: id })
     setReviews(updated)
     setSyncing(false)
   }
 
   async function handleToggle(reviewId: string) {
     setTogglingId(reviewId)
-    await window.api.toggleReview(reviewId)
+    await invoke('toggle_review', { reviewId })
     if (id) {
-      const updated = await window.api.syncPlan(id)
+      const updated = await invoke<ReviewData[]>('sync_plan', { planId: id })
       setReviews(updated)
     }
     setTogglingId(null)
@@ -135,7 +137,7 @@ export default function PlanDetail() {
               </button>
               <div className="flex-1">
                 <span className={`text-sm font-medium ${review.completed ? 'text-green-700 line-through' : 'text-gray-800'}`}>
-                  Day {review.dayNumber} - {format(date, 'MMM d, yyyy')}
+                  Day {review.day_number} - {format(date, 'MMM d, yyyy')}
                 </span>
               </div>
               <span className={`text-xs font-medium ${statusColor}`}>{statusText}</span>

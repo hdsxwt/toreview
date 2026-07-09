@@ -1,8 +1,11 @@
 node_modules/
-out/
 dist/
+dist-ssr/
 *.db
 *.log
 .env
 .DS_Store
 Thumbs.db
+src-tauri/target/
+
+src-tauri/target/

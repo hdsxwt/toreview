@@ -1,7 +1,9 @@
-﻿import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Plus, Pencil, Trash2, Search, Loader2 } from 'lucide-react'
-import type { PlanListItem } from '../../preload/index'
+import { invoke } from '@tauri-apps/api/core'
+import type { PlanListItem } from '../types'
+
 import PlanForm from '../components/PlanForm'
 
 const PRIORITY_COLORS: Record<number, string> = {
@@ -28,7 +30,7 @@ export default function PlanList() {
   const navigate = useNavigate()
 
   const loadPlans = useCallback(async () => {
-    const p = await window.api.listPlans()
+    const p = await invoke<PlanListItem[]>('list_plans')
     setPlans(p)
     setLoading(false)
   }, [])
@@ -42,7 +44,7 @@ export default function PlanList() {
 
   async function handleDelete(id: string) {
     setDeletingId(id)
-    await window.api.deletePlan(id)
+    await invoke('delete_plan', { planId: id })
     setDeletingId(null)
     loadPlans()
   }

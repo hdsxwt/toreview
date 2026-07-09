@@ -1,7 +1,9 @@
-﻿import { useState, useEffect } from 'react'
+import { useState, useEffect } from 'react'
 import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip } from 'recharts'
+import { invoke } from '@tauri-apps/api/core'
+import type { StatsData } from '../types'
 import { Loader2 } from 'lucide-react'
-import type { StatsData } from '../../preload/index'
+
 
 const PRIORITY_COLORS: Record<number, string> = { 1: '#ef4444', 2: '#f97316', 3: '#3b82f6', 4: '#9ca3af' }
 
@@ -10,7 +12,7 @@ export default function Stats() {
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
-    window.api.getStats().then(s => {
+    invoke<StatsData>('get_stats').then(s => {
       setStats(s)
       setLoading(false)
     })

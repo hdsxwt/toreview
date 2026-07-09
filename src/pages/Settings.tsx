@@ -1,5 +1,6 @@
-﻿import { useState, useEffect } from 'react'
+import { useState, useEffect } from 'react'
 import { CheckCircle, XCircle, Loader2 } from 'lucide-react'
+import { invoke } from '@tauri-apps/api/core'
 
 export default function SettingsPage({ onTokenSet }: { onTokenSet: () => void }) {
   const [token, setToken] = useState('')
@@ -10,19 +11,19 @@ export default function SettingsPage({ onTokenSet }: { onTokenSet: () => void })
   const [defaultProject, setDefaultProject] = useState('')
 
   useEffect(() => {
-    window.api.getToken().then(t => {
+    invoke<string>('get_token').then(t => {
       if (t) {
         setToken(t)
         setValid(true)
         loadProjects()
-        window.api.getDefaultProject().then(setDefaultProject)
+        invoke<string>('get_default_project').then(setDefaultProject)
       }
     })
   }, [])
 
   async function loadProjects() {
     try {
-      const p = await window.api.getProjects()
+      const p = await invoke<{ id: string; name: string }[]>('get_projects')
       setProjects(p)
     } catch { /* ignore */ }
   }
@@ -30,7 +31,7 @@ export default function SettingsPage({ onTokenSet }: { onTokenSet: () => void })
   async function handleValidate() {
     setValidating(true)
     setError('')
-    const result = await window.api.validateToken(token.trim())
+    const result = await invoke<{ success: boolean; error?: string }>('validate_token', { token: token.trim() })
     setValidating(false)
     if (result.success) {
       setValid(true)
@@ -44,7 +45,7 @@ export default function SettingsPage({ onTokenSet }: { onTokenSet: () => void })
 
   async function handleProjectChange(projectId: string) {
     setDefaultProject(projectId)
-    await window.api.setDefaultProject(projectId)
+    await invoke('set_default_project', { projectId })
   }
 
   return (

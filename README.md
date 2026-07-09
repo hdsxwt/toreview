@@ -1,6 +1,6 @@
-﻿# ToReview
+# ToReview
 
-基于 Todoist  + 艾宾浩斯遗忘曲线的桌面复习计划工具。
+基于 Todoist + 艾宾浩斯遗忘曲线的桌面复习计划工具。
 
 ## 功能
 
@@ -12,13 +12,17 @@
 
 ## 技术栈
 
-Electron 33 + React 18 + TypeScript + Tailwind CSS + sql.js + Recharts + Todoist REST API v2
+Tauri 2 + React 18 + TypeScript + Tailwind CSS + Recharts + Rust (rusqlite + reqwest) + Todoist REST API v2
 
 ## 快速开始
 
 ### 前置条件
 
 - Node.js >= 18
+- Rust toolchain ([rustup](https://rustup.rs))
+- **Visual Studio 2022 Build Tools** (MSVC, C++ workload)
+  - 或者安装 GNU toolchain: `rustup toolchain install stable-x86_64-pc-windows-gnu && rustup default stable-x86_64-pc-windows-gnu`
+  - 如使用 GNU，另外安装 MinGW-w64 (WinLibs 或 MSYS2)
 - Todoist 账号及 [API Token](https://todoist.com/app/settings/integrations/developer)
 
 ### 安装
@@ -27,44 +31,46 @@ Electron 33 + React 18 + TypeScript + Tailwind CSS + sql.js + Recharts + Todoist
 npm install
 ```
 
-### 启动
+### 开发启动
 
 ```bash
 npm run dev
 ```
 
-或双击 `start.bat` 一键启动。
+首次运行时，Tauri 会自动启动 Vite 开发服务器并打开应用窗口。
 
 首次启动后，在设置页输入 Todoist API Token 验证即可使用。
 
-## 项目结构
-
-```
-src/
-  main/           # Electron 主进程
-    index.ts      # 窗口创建入口
-    database.ts   # SQLite 数据层 (sql.js)
-    todoist.ts    # Todoist REST API 客户端
-    ebbinghaus.ts # 艾宾浩斯引擎
-    ipc.ts        # IPC 通信桥接
-  preload/
-    index.ts      # contextBridge 预加载
-  renderer/
-    src/
-      pages/
-        Settings.tsx   # 设置页（Token 验证、项目选择）
-        PlanList.tsx   # 复习计划列表（创建/编辑/删除）
-        PlanDetail.tsx # 复习计划详情（日期清单、完成勾选）
-        Stats.tsx      # 统计面板（图表、进度）
-      components/
-        PlanForm.tsx   # 创建/编辑计划的模态表单
-      App.tsx          # 应用外壳 + 路由
-```
-
-## 构建
+### 构建
 
 ```bash
 npm run build
 ```
 
-产物在 `out/` 目录。
+产物在 `src-tauri/target/release/` 目录。
+
+## 项目结构
+
+```
+src-tauri/         # Tauri Rust 后端
+  src/
+    main.rs        # 入口
+    lib.rs         # Tauri Builder + 命令注册
+    database.rs    # SQLite 数据层 (rusqlite)
+    todoist.rs     # Todoist REST API 客户端 (reqwest)
+    ebbinghaus.rs  # 艾宾浩斯引擎
+    commands/      # Tauri 命令处理器
+      settings.rs  # 设置相关
+      plans.rs     # 计划 CRUD
+      stats.rs     # 统计数据
+src/               # React 前端
+  pages/
+    Settings.tsx   # 设置页（Token 验证、项目选择）
+    PlanList.tsx   # 复习计划列表（创建/编辑/删除）
+    PlanDetail.tsx # 复习计划详情（日期清单、完成勾选）
+    Stats.tsx      # 统计面板（图表、进度）
+  components/
+    PlanForm.tsx   # 创建/编辑计划的模态表单
+  App.tsx          # 应用外壳 + 路由
+  types.ts         # 共享类型定义
+```

@@ -1,5 +1,7 @@
-﻿import { useState, useEffect } from 'react'
+import { useState, useEffect } from 'react'
 import { X, Loader2 } from 'lucide-react'
+import { invoke } from '@tauri-apps/api/core'
+import type { PlanListItem } from '../types'
 
 interface FormData {
   name: string
@@ -35,9 +37,9 @@ export default function PlanForm({ plan, onClose }: Props) {
       setTags(plan.tags)
       setProjectId(plan.projectId)
     } else {
-      window.api.getDefaultProject().then(setProjectId)
+      invoke<string>('get_default_project').then(setProjectId)
     }
-    window.api.getProjects().then(setProjects).catch(() => {})
+    invoke<{ id: string; name: string }[]>('get_projects').then(setProjects).catch(() => {})
   }, [plan])
 
   async function handleSubmit(e: React.FormEvent) {
@@ -47,9 +49,9 @@ export default function PlanForm({ plan, onClose }: Props) {
     setError('')
     try {
       if (plan) {
-        await window.api.updatePlan({ id: plan.id, name: name.trim(), description: description.trim(), startDate, priority, tags: tags.trim(), projectId })
+        await invoke('update_plan', { id: plan.id, name: name.trim(), description: description.trim(), startDate, priority, tags: tags.trim(), projectId })
       } else {
-        await window.api.createPlan({ name: name.trim(), description: description.trim(), startDate, priority, tags: tags.trim(), projectId })
+        await invoke('create_plan', { name: name.trim(), description: description.trim(), startDate, priority, tags: tags.trim(), projectId })
       }
       onClose()
     } catch (err) {
