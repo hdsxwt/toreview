@@ -7,5 +7,3 @@ dist-ssr/
 .DS_Store
 Thumbs.db
 src-tauri/target/
-
-src-tauri/target/
