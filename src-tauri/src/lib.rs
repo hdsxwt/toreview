@@ -3,6 +3,7 @@ mod database;
 mod ebbinghaus;
 mod todoist;
 
+use tauri::Manager;
 pub(crate) use database::DbState;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]

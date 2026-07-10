@@ -169,7 +169,7 @@ mod tests {
     #[test]
     fn test_cascade_delete() {
         let db = in_memory_db();
-        db.execute("PRAGMA foreign_keys = ON").unwrap();
+        db.execute_batch("PRAGMA foreign_keys = ON").unwrap();
         db.execute(
             "INSERT INTO plans (id, name, start_date) VALUES (?1, ?2, ?3)",
             params!["p1", "Plan", "2026-01-01"],
@@ -192,7 +192,7 @@ mod tests {
             .unwrap();
         assert_eq!(count, 2);
 
-        // Delete plan — review tasks should cascade
+        // Delete plan -- review tasks should cascade
         db.execute("DELETE FROM plans WHERE id = ?1", params!["p1"]).unwrap();
         let count: i32 = db
             .query_row("SELECT COUNT(*) FROM review_tasks", [], |row| row.get(0))

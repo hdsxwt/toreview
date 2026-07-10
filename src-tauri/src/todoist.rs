@@ -68,7 +68,7 @@ async fn request_json(
     res.json().await.map_err(|e| format!("JSON parse error: {}", e))
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Serialize, Deserialize)]
 pub struct Project {
     pub id: String,
     pub name: String,
@@ -82,7 +82,7 @@ pub async fn get_projects(
     serde_json::from_value(val).map_err(|e| format!("Parse error: {}", e))
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Serialize, Deserialize)]
 pub struct CreateTaskResponse {
     pub id: String,
 }
@@ -152,7 +152,7 @@ pub async fn delete_task(
     Ok(())
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Serialize, Deserialize)]
 #[allow(dead_code)]
 pub struct TaskDetail {
     pub id: String,
@@ -163,7 +163,7 @@ pub struct TaskDetail {
     pub due: Option<DueDate>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Serialize, Deserialize)]
 pub struct DueDate {
     pub date: String,
 }
@@ -183,7 +183,7 @@ pub async fn get_task(
     serde_json::from_value(val).map_err(|e| format!("Parse error: {}", e))
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Serialize, Deserialize)]
 pub struct SubTaskInfo {
     pub id: String,
     pub content: String,

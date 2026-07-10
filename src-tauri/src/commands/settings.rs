@@ -35,9 +35,11 @@ pub async fn validate_token(
 
 #[tauri::command]
 pub async fn get_projects(state: State<'_, DbState>) -> Result<Vec<todoist::Project>, String> {
-    let db = state.db.lock().map_err(|e| e.to_string())?;
-    let token = get_setting(&db, "todoist_token")
-        .ok_or_else(|| "Todoist API token not configured".to_string())?;
+    let token = {
+        let db = state.db.lock().map_err(|e| e.to_string())?;
+        get_setting(&db, "todoist_token")
+            .ok_or_else(|| "Todoist API token not configured".to_string())?
+    };
     let client = reqwest::Client::new();
     todoist::get_projects(&client, &token).await
 }

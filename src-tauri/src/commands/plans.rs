@@ -1,4 +1,4 @@
-use crate::database::{get_setting, set_setting};
+use crate::database::get_setting;
 use crate::ebbinghaus;
 use crate::todoist;
 use crate::DbState;
@@ -19,6 +19,7 @@ fn gen_id() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::database::set_setting;
     use rusqlite::Connection;
 
     fn test_db() -> Connection {
@@ -61,7 +62,7 @@ mod tests {
         ).unwrap();
 
         // Seed review tasks for plan 1
-        for (i, (dn, rd, done)) in [
+        for (i, dn, rd, done) in [
             ("r1a", 1, "2026-01-02", 1),
             ("r1b", 2, "2026-01-03", 1),
             ("r1c", 4, "2026-01-05", 1),
@@ -76,7 +77,7 @@ mod tests {
             ).unwrap();
         }
         // Seed review tasks for plan 2
-        for (i, (dn, rd)) in [
+        for (i, dn, rd) in [
             ("r2a", 1, "2026-01-11"),
             ("r2b", 2, "2026-01-12"),
             ("r2c", 4, "2026-01-14"),
@@ -324,73 +325,62 @@ pub async fn create_plan(
     data: CreatePlanInput,
 ) -> Result<IdResult, String> {
     let client = reqwest::Client::new();
-    let db = state.db.lock().map_err(|e| e.to_string())?;
-    let token = get_token_from_state(&db)?;
-
     let plan_id = gen_id();
     let review_dates = ebbinghaus::generate_review_dates(&data.start_date);
-    let tags_array: Vec<String> = data
-        .tags
-        .split(',')
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
-        .collect();
+    let tags_array: Vec<String> = data.tags.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
     let subtask_priority = ebbinghaus::inherit_priority(data.priority);
+    let (token, name, description, start_date, priority, tags_joined, project_id) = {
+        let db = state.db.lock().map_err(|e| e.to_string())?;
+        let t = get_token_from_state(&db)?;
+        (t, data.name.clone(), data.description.clone(), data.start_date.clone(),
+         data.priority, tags_array.join(", "), data.project_id.clone())
+    };
 
     let mut parent_body = serde_json::json!({
-        "content": data.name,
-        "description": data.description,
-        "priority": data.priority,
+        "content": name,
+        "description": description,
+        "priority": priority,
         "labels": tags_array,
     });
-    if !data.project_id.is_empty() {
-        parent_body["project_id"] = serde_json::json!(data.project_id);
+    if !project_id.is_empty() {
+        parent_body["project_id"] = serde_json::json!(&project_id);
     }
 
     let parent_task = todoist::create_task(&client, &token, &parent_body).await?;
 
-    drop(db);
     {
         let db = state.db.lock().map_err(|e| e.to_string())?;
         db.execute(
             "INSERT INTO plans (id, name, description, start_date, priority, tags, project_id, parent_task_id)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-            params![
-                plan_id,
-                data.name,
-                data.description,
-                data.start_date,
-                data.priority,
-                tags_array.join(", "),
-                data.project_id,
-                parent_task.id,
-            ],
-        )
-        .map_err(|e| e.to_string())?;
+            params![plan_id, name, description, start_date, priority, tags_joined, project_id, parent_task.id],
+        ).map_err(|e| e.to_string())?;
+    }
 
-        for rd in &review_dates {
+    for rd in &review_dates {
+        {
+            let db = state.db.lock().map_err(|e| e.to_string())?;
             db.execute(
                 "INSERT INTO review_tasks (id, plan_id, day_number, review_date, subtask_id, completed)
                  VALUES (?1, ?2, ?3, ?4, '', 0)",
                 params![gen_id(), plan_id, rd.day_number, rd.date],
-            )
-            .map_err(|e| e.to_string())?;
-
-            let subtask_body = serde_json::json!({
-                "content": format!("Review: {} (Day {})", data.name, rd.day_number),
-                "priority": subtask_priority,
-                "due_date": rd.date,
-                "labels": tags_array,
-                "parent_id": parent_task.id,
-            });
-            let subtask = todoist::create_task(&client, &token, &subtask_body).await?;
-
-            db.execute(
-                "UPDATE review_tasks SET subtask_id = ?1 WHERE plan_id = ?2 AND day_number = ?3",
-                params![subtask.id, plan_id, rd.day_number],
-            )
-            .map_err(|e| e.to_string())?;
+            ).map_err(|e| e.to_string())?;
         }
+
+        let subtask_body = serde_json::json!({
+            "content": format!("Review: {} (Day {})", name, rd.day_number),
+            "priority": subtask_priority,
+            "due_date": rd.date,
+            "labels": tags_array,
+            "parent_id": parent_task.id,
+        });
+        let subtask = todoist::create_task(&client, &token, &subtask_body).await?;
+
+        let db = state.db.lock().map_err(|e| e.to_string())?;
+        db.execute(
+            "UPDATE review_tasks SET subtask_id = ?1 WHERE plan_id = ?2 AND day_number = ?3",
+            params![subtask.id, plan_id, rd.day_number],
+        ).map_err(|e| e.to_string())?;
     }
 
     Ok(IdResult { id: plan_id })
@@ -485,25 +475,21 @@ pub async fn update_plan(
     data: UpdatePlanInput,
 ) -> Result<SuccessResult, String> {
     let client = reqwest::Client::new();
-    let db = state.db.lock().map_err(|e| e.to_string())?;
-    let token = get_token_from_state(&db)?;
-
-    let tags_array: Vec<String> = data
-        .tags
-        .split(',')
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
-        .collect();
-    let subtask_priority = ebbinghaus::inherit_priority(data.priority);
-
-    // Get parent_task_id
-    let parent_task_id: String = db
-        .query_row(
-            "SELECT parent_task_id FROM plans WHERE id = ?1",
-            params![data.id],
-            |row| row.get(0),
-        )
-        .map_err(|e| e.to_string())?;
+    let (token, parent_task_id, old_subtask_ids, tags_array, subtask_priority) = {
+        let db = state.db.lock().map_err(|e| e.to_string())?;
+        let token = get_token_from_state(&db)?;
+        let tags_array: Vec<String> = data.tags.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
+        let subtask_priority = ebbinghaus::inherit_priority(data.priority);
+        let parent_task_id: String = db.query_row(
+            "SELECT parent_task_id FROM plans WHERE id = ?1", params![data.id], |row| row.get(0),
+        ).map_err(|e| e.to_string())?;
+        let old_subtask_ids: Vec<String> = {
+            let mut stmt = db.prepare("SELECT subtask_id FROM review_tasks WHERE plan_id = ?1").map_err(|e| e.to_string())?;
+            let rows = stmt.query_map(params![data.id], |row| row.get::<_, String>(0)).map_err(|e| e.to_string())?;
+            rows.filter_map(|r| r.ok()).filter(|s| !s.is_empty()).collect()
+        };
+        (token, parent_task_id, old_subtask_ids, tags_array, subtask_priority)
+    };
 
     // Update parent task in Todoist
     let update_body = serde_json::json!({
@@ -514,47 +500,30 @@ pub async fn update_plan(
     });
     todoist::update_task(&client, &token, &parent_task_id, &update_body).await?;
 
-    // Delete old subtasks from Todoist
-    let old_subtask_ids: Vec<String> = {
-        let mut stmt = db
-            .prepare("SELECT subtask_id FROM review_tasks WHERE plan_id = ?1")
-            .map_err(|e| e.to_string())?;
-        let rows = stmt
-            .query_map(params![data.id], |row| row.get::<_, String>(0))
-            .map_err(|e| e.to_string())?;
-        rows.filter_map(|r| r.ok()).filter(|s| !s.is_empty()).collect()
-    };
     for sid in &old_subtask_ids {
         let _ = todoist::delete_task(&client, &token, sid).await;
     }
 
     // Delete and recreate review tasks
-    db.execute("DELETE FROM review_tasks WHERE plan_id = ?1", params![data.id])
-        .map_err(|e| e.to_string())?;
-
-    db.execute(
-        "UPDATE plans SET name=?1, description=?2, start_date=?3, priority=?4, tags=?5, project_id=?6,
-         updated_at=datetime('now') WHERE id=?7",
-        params![
-            data.name,
-            data.description,
-            data.start_date,
-            data.priority,
-            tags_array.join(", "),
-            data.project_id,
-            data.id,
-        ],
-    )
-    .map_err(|e| e.to_string())?;
+    {
+        let db = state.db.lock().map_err(|e| e.to_string())?;
+        db.execute("DELETE FROM review_tasks WHERE plan_id = ?1", params![data.id]).map_err(|e| e.to_string())?;
+        db.execute(
+            "UPDATE plans SET name=?1, description=?2, start_date=?3, priority=?4, tags=?5, project_id=?6, updated_at=datetime('now') WHERE id=?7",
+            params![data.name, data.description, data.start_date, data.priority, tags_array.join(", "), data.project_id, data.id],
+        ).map_err(|e| e.to_string())?;
+    }
 
     let review_dates = ebbinghaus::generate_review_dates(&data.start_date);
     for rd in &review_dates {
-        db.execute(
-            "INSERT INTO review_tasks (id, plan_id, day_number, review_date, subtask_id, completed)
-             VALUES (?1, ?2, ?3, ?4, '', 0)",
-            params![gen_id(), data.id, rd.day_number, rd.date],
-        )
-        .map_err(|e| e.to_string())?;
+        {
+            let db = state.db.lock().map_err(|e| e.to_string())?;
+            db.execute(
+                "INSERT INTO review_tasks (id, plan_id, day_number, review_date, subtask_id, completed)
+                 VALUES (?1, ?2, ?3, ?4, '', 0)",
+                params![gen_id(), data.id, rd.day_number, rd.date],
+            ).map_err(|e| e.to_string())?;
+        }
 
         let subtask_body = serde_json::json!({
             "content": format!("Review: {} (Day {})", data.name, rd.day_number),
@@ -565,11 +534,11 @@ pub async fn update_plan(
         });
         let subtask = todoist::create_task(&client, &token, &subtask_body).await?;
 
+        let db = state.db.lock().map_err(|e| e.to_string())?;
         db.execute(
             "UPDATE review_tasks SET subtask_id = ?1 WHERE plan_id = ?2 AND day_number = ?3",
             params![subtask.id, data.id, rd.day_number],
-        )
-        .map_err(|e| e.to_string())?;
+        ).map_err(|e| e.to_string())?;
     }
 
     Ok(SuccessResult { success: true })
@@ -581,27 +550,20 @@ pub async fn delete_plan(
     plan_id: String,
 ) -> Result<SuccessResult, String> {
     let client = reqwest::Client::new();
-    let db = state.db.lock().map_err(|e| e.to_string())?;
-    let token = get_token_from_state(&db)?;
-
-    let parent_task_id: Option<String> = db
-        .query_row(
-            "SELECT parent_task_id FROM plans WHERE id = ?1",
-            params![plan_id],
-            |row| row.get(0),
-        )
-        .ok();
-
-    // Delete subtasks from Todoist
-    let subtask_ids: Vec<String> = {
-        let mut stmt = db
-            .prepare("SELECT subtask_id FROM review_tasks WHERE plan_id = ?1")
-            .map_err(|e| e.to_string())?;
-        let rows = stmt
-            .query_map(params![plan_id], |row| row.get::<_, String>(0))
-            .map_err(|e| e.to_string())?;
-        rows.filter_map(|r| r.ok()).filter(|s| !s.is_empty()).collect()
+    let (token, subtask_ids, parent_task_id) = {
+        let db = state.db.lock().map_err(|e| e.to_string())?;
+        let token = get_token_from_state(&db)?;
+        let parent_task_id: Option<String> = db.query_row(
+            "SELECT parent_task_id FROM plans WHERE id = ?1", params![plan_id], |row| row.get(0),
+        ).ok();
+        let subtask_ids: Vec<String> = {
+            let mut stmt = db.prepare("SELECT subtask_id FROM review_tasks WHERE plan_id = ?1").map_err(|e| e.to_string())?;
+            let rows = stmt.query_map(params![plan_id], |row| row.get::<_, String>(0)).map_err(|e| e.to_string())?;
+            rows.filter_map(|r| r.ok()).filter(|s| !s.is_empty()).collect()
+        };
+        (token, subtask_ids, parent_task_id)
     };
+
     for sid in &subtask_ids {
         let _ = todoist::delete_task(&client, &token, sid).await;
     }
@@ -611,10 +573,11 @@ pub async fn delete_plan(
         }
     }
 
-    db.execute("DELETE FROM review_tasks WHERE plan_id = ?1", params![plan_id])
-        .map_err(|e| e.to_string())?;
-    db.execute("DELETE FROM plans WHERE id = ?1", params![plan_id])
-        .map_err(|e| e.to_string())?;
+    {
+        let db = state.db.lock().map_err(|e| e.to_string())?;
+        db.execute("DELETE FROM review_tasks WHERE plan_id = ?1", params![plan_id]).map_err(|e| e.to_string())?;
+        db.execute("DELETE FROM plans WHERE id = ?1", params![plan_id]).map_err(|e| e.to_string())?;
+    }
 
     Ok(SuccessResult { success: true })
 }
@@ -625,28 +588,21 @@ pub async fn sync_plan(
     plan_id: String,
 ) -> Result<Vec<ReviewData>, String> {
     let client = reqwest::Client::new();
-    let db = state.db.lock().map_err(|e| e.to_string())?;
-    let token = get_token_from_state(&db)?;
-
-    let reviews: Vec<ReviewData> = {
-        let mut stmt = db
-            .prepare("SELECT id, plan_id, day_number, review_date, subtask_id, completed FROM review_tasks WHERE plan_id = ?1")
-            .map_err(|e| e.to_string())?;
-        let rows = stmt
-            .query_map(params![plan_id], |row| {
+    let (token, reviews) = {
+        let db = state.db.lock().map_err(|e| e.to_string())?;
+        let token = get_token_from_state(&db)?;
+        let reviews: Vec<ReviewData> = {
+            let mut stmt = db.prepare("SELECT id, plan_id, day_number, review_date, subtask_id, completed FROM review_tasks WHERE plan_id = ?1").map_err(|e| e.to_string())?;
+            let rows = stmt.query_map(params![plan_id], |row| {
                 Ok(ReviewData {
-                    id: row.get(0)?,
-                    plan_id: row.get(1)?,
-                    day_number: row.get(2)?,
-                    review_date: row.get(3)?,
-                    subtask_id: row.get(4)?,
-                    completed: row.get(5)?,
+                    id: row.get(0)?, plan_id: row.get(1)?, day_number: row.get(2)?,
+                    review_date: row.get(3)?, subtask_id: row.get(4)?, completed: row.get(5)?,
                 })
-            })
-            .map_err(|e| e.to_string())?;
-        rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())?
+            }).map_err(|e| e.to_string())?;
+            rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())?
+        };
+        (token, reviews)
     };
-    drop(db);
 
     for r in &reviews {
         if r.subtask_id.is_empty() {
@@ -691,16 +647,16 @@ pub async fn toggle_review(
     review_id: String,
 ) -> Result<SuccessResult, String> {
     let client = reqwest::Client::new();
-    let db = state.db.lock().map_err(|e| e.to_string())?;
-    let token = get_token_from_state(&db)?;
-
-    let (subtask_id, completed): (String, i32) = db
-        .query_row(
+    let (token, subtask_id, completed) = {
+        let db = state.db.lock().map_err(|e| e.to_string())?;
+        let token = get_token_from_state(&db)?;
+        let (subtask_id, completed): (String, i32) = db.query_row(
             "SELECT subtask_id, completed FROM review_tasks WHERE id = ?1",
             params![review_id],
             |row| Ok((row.get(0)?, row.get(1)?)),
-        )
-        .map_err(|e| e.to_string())?;
+        ).map_err(|e| e.to_string())?;
+        (token, subtask_id, completed)
+    };
 
     if subtask_id.is_empty() {
         return Err("No subtask_id".into());
@@ -708,18 +664,12 @@ pub async fn toggle_review(
 
     if completed == 1 {
         todoist::reopen_task(&client, &token, &subtask_id).await?;
-        db.execute(
-            "UPDATE review_tasks SET completed = 0 WHERE id = ?1",
-            params![review_id],
-        )
-        .map_err(|e| e.to_string())?;
+        let db = state.db.lock().map_err(|e| e.to_string())?;
+        db.execute("UPDATE review_tasks SET completed = 0 WHERE id = ?1", params![review_id]).map_err(|e| e.to_string())?;
     } else {
         todoist::close_task(&client, &token, &subtask_id).await?;
-        db.execute(
-            "UPDATE review_tasks SET completed = 1 WHERE id = ?1",
-            params![review_id],
-        )
-        .map_err(|e| e.to_string())?;
+        let db = state.db.lock().map_err(|e| e.to_string())?;
+        db.execute("UPDATE review_tasks SET completed = 1 WHERE id = ?1", params![review_id]).map_err(|e| e.to_string())?;
     }
 
     Ok(SuccessResult { success: true })
