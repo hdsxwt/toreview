@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
-const BASE_URL: &str = "https://api.todoist.com/rest/v2";
+const BASE_URL: &str = "https://api.todoist.com/api/v1";
 
 fn headers(token: &str) -> HashMap<String, String> {
     let mut m = HashMap::new();
