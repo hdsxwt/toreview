@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Plus, Pencil, Trash2, Search, Loader2 } from 'lucide-react'
+import { Plus, Pencil, Trash2, Search, Loader2, RefreshCw } from 'lucide-react'
 import { invoke } from '@tauri-apps/api/core'
 import type { PlanListItem } from '../types'
 
@@ -27,6 +27,7 @@ export default function PlanList() {
   const [showForm, setShowForm] = useState(false)
   const [editingPlan, setEditingPlan] = useState<PlanListItem | null>(null)
   const [deletingId, setDeletingId] = useState<string | null>(null)
+  const [syncing, setSyncing] = useState(false)
   const navigate = useNavigate()
 
   const loadPlans = useCallback(async () => {
@@ -60,6 +61,13 @@ export default function PlanList() {
     loadPlans()
   }
 
+  async function handleSyncAll() {
+    setSyncing(true)
+    const updated = await invoke<PlanListItem[]>('sync_all_plans')
+    setPlans(updated)
+    setSyncing(false)
+  }
+
   if (loading) {
     return (
       <div className="flex items-center justify-center h-full">
@@ -72,12 +80,23 @@ export default function PlanList() {
     <div className="max-w-3xl mx-auto py-8 px-6">
       <div className="flex items-center justify-between mb-6">
         <h1 className="text-2xl font-bold">Review Plans</h1>
-        <button
-          onClick={() => { setEditingPlan(null); setShowForm(true) }}
-          className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white text-sm rounded-lg hover:bg-blue-700"
-        >
-          <Plus size={16} /> New Plan
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={handleSyncAll}
+            disabled={syncing}
+            className="flex items-center gap-2 px-4 py-2 text-sm text-gray-600 border border-gray-200 rounded-lg hover:bg-gray-50 disabled:opacity-50"
+            title="Sync all plans from Todoist"
+          >
+            <RefreshCw size={16} className={syncing ? 'animate-spin' : ''} />
+            Sync All
+          </button>
+          <button
+            onClick={() => { setEditingPlan(null); setShowForm(true) }}
+            className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white text-sm rounded-lg hover:bg-blue-700"
+          >
+            <Plus size={16} /> New Plan
+          </button>
+        </div>
       </div>
 
       {plans.length > 0 && (

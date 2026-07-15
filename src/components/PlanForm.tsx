@@ -49,9 +49,9 @@ export default function PlanForm({ plan, onClose }: Props) {
     setError('')
     try {
       if (plan) {
-        await invoke('update_plan', { id: plan.id, name: name.trim(), description: description.trim(), startDate, priority, tags: tags.trim(), projectId })
+        await invoke('update_plan', { data: { id: plan.id, name: name.trim(), description: description.trim(), startDate, priority, tags: tags.trim(), projectId } })
       } else {
-        await invoke('create_plan', { name: name.trim(), description: description.trim(), startDate, priority, tags: tags.trim(), projectId })
+        await invoke('create_plan', { data: { name: name.trim(), description: description.trim(), startDate, priority, tags: tags.trim(), projectId } })
       }
       onClose()
     } catch (err) {

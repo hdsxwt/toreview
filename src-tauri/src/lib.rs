@@ -33,6 +33,7 @@ pub fn run() {
             commands::plans::update_plan,
             commands::plans::delete_plan,
             commands::plans::sync_plan,
+            commands::plans::sync_all_plans,
             commands::plans::toggle_review,
             commands::stats::get_stats,
         ])

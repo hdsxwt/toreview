@@ -68,6 +68,11 @@ async fn request_json(
     res.json().await.map_err(|e| format!("JSON parse error: {}", e))
 }
 
+#[derive(Debug, Deserialize)]
+struct PaginatedResponse<T> {
+    results: Vec<T>,
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Project {
     pub id: String,
@@ -79,7 +84,9 @@ pub async fn get_projects(
     token: &str,
 ) -> Result<Vec<Project>, String> {
     let val = request(client, token, reqwest::Method::GET, "/projects").await?;
-    serde_json::from_value(val).map_err(|e| format!("Parse error: {}", e))
+    let paginated: PaginatedResponse<Project> =
+        serde_json::from_value(val).map_err(|e| format!("Parse error: {}", e))?;
+    Ok(paginated.results)
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -197,5 +204,7 @@ pub async fn get_all_tasks(
     token: &str,
 ) -> Result<Vec<SubTaskInfo>, String> {
     let val = request(client, token, reqwest::Method::GET, "/tasks").await?;
-    serde_json::from_value(val).map_err(|e| format!("Parse error: {}", e))
+    let paginated: PaginatedResponse<SubTaskInfo> =
+        serde_json::from_value(val).map_err(|e| format!("Parse error: {}", e))?;
+    Ok(paginated.results)
 }

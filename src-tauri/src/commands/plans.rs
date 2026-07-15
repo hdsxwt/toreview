@@ -642,6 +642,75 @@ pub async fn sync_plan(
 }
 
 #[tauri::command]
+pub async fn sync_all_plans(
+    state: State<'_, DbState>,
+) -> Result<Vec<PlanListItem>, String> {
+    let client = reqwest::Client::new();
+    let token = {
+        let db = state.db.lock().map_err(|e| e.to_string())?;
+        get_token_from_state(&db)?
+    };
+
+    let all_tasks = todoist::get_all_tasks(&client, &token).await?;
+
+    {
+        let db = state.db.lock().map_err(|e| e.to_string())?;
+        let mut stmt = db
+            .prepare("SELECT subtask_id, completed FROM review_tasks WHERE subtask_id != ''")
+            .map_err(|e| e.to_string())?;
+        let local_tasks: Vec<(String, i32)> = stmt
+            .query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, i32>(1)?)))
+            .map_err(|e| e.to_string())?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| e.to_string())?;
+
+        for (subtask_id, local_completed) in &local_tasks {
+            if let Some(task) = all_tasks.iter().find(|t| t.id == *subtask_id) {
+                let is_completed = if task.is_completed { 1 } else { 0 };
+                if is_completed != *local_completed {
+                    db.execute(
+                        "UPDATE review_tasks SET completed = ?1 WHERE subtask_id = ?2",
+                        params![is_completed, subtask_id],
+                    )
+                    .map_err(|e| e.to_string())?;
+                }
+            }
+        }
+    }
+
+    let db = state.db.lock().map_err(|e| e.to_string())?;
+    let mut stmt = db
+        .prepare(
+            "SELECT p.*,
+                (SELECT COUNT(*) FROM review_tasks WHERE plan_id = p.id) AS total_reviews,
+                (SELECT COUNT(*) FROM review_tasks WHERE plan_id = p.id AND completed = 1) AS completed_reviews
+             FROM plans p ORDER BY p.created_at DESC",
+        )
+        .map_err(|e| e.to_string())?;
+
+    let rows = stmt
+        .query_map([], |row| {
+            Ok(PlanListItem {
+                id: row.get(0)?,
+                name: row.get(1)?,
+                description: row.get(2)?,
+                start_date: row.get(3)?,
+                priority: row.get(4)?,
+                tags: row.get(5)?,
+                project_id: row.get(6)?,
+                parent_task_id: row.get(7)?,
+                created_at: row.get(8)?,
+                updated_at: row.get(9)?,
+                total_reviews: row.get(10)?,
+                completed_reviews: row.get(11)?,
+            })
+        })
+        .map_err(|e| e.to_string())?;
+
+    rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 pub async fn toggle_review(
     state: State<'_, DbState>,
     review_id: String,
