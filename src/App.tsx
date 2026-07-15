@@ -1,14 +1,22 @@
 import { useState, useEffect } from 'react'
 import { HashRouter, Routes, Route, NavLink, Navigate } from 'react-router-dom'
-import { Settings, ListTodo, BarChart3, Moon, Sun } from 'lucide-react'
+import { Settings, ListTodo, BarChart3, Archive, Moon, Sun } from 'lucide-react'
 import { invoke } from '@tauri-apps/api/core'
 import SettingsPage from './pages/Settings'
 import PlanList from './pages/PlanList'
 import PlanDetail from './pages/PlanDetail'
 import Stats from './pages/Stats'
+import History from './pages/History'
 
 function useDarkMode() {
-  const [dark, setDark] = useState(() => localStorage.getItem('theme') === 'dark')
+  const getSystemPref = () => window.matchMedia('(prefers-color-scheme: dark)').matches
+  const getInitial = () => {
+    const saved = localStorage.getItem('theme')
+    if (saved === 'dark') return true
+    if (saved === 'light') return false
+    return getSystemPref()
+  }
+  const [dark, setDark] = useState(getInitial)
 
   useEffect(() => {
     if (dark) {
@@ -18,6 +26,17 @@ function useDarkMode() {
     }
     localStorage.setItem('theme', dark ? 'dark' : 'light')
   }, [dark])
+
+  useEffect(() => {
+    const mq = window.matchMedia('(prefers-color-scheme: dark)')
+    const handler = (e: MediaQueryListEvent) => {
+      if (!localStorage.getItem('theme')) {
+        setDark(e.matches)
+      }
+    }
+    mq.addEventListener('change', handler)
+    return () => mq.removeEventListener('change', handler)
+  }, [])
 
   return [dark, () => setDark(p => !p)] as const
 }
@@ -46,10 +65,13 @@ export default function App() {
           <NavLink to="/" className={({ isActive }) => navClass(isActive)} title="Plans">
             <ListTodo size={22} />
           </NavLink>
+          <NavLink to="/history" className={({ isActive }) => navClass(isActive)} title="History">
+            <Archive size={22} />
+          </NavLink>
+          <div className="flex-1" />
           <NavLink to="/stats" className={({ isActive }) => navClass(isActive)} title="Stats">
             <BarChart3 size={22} />
           </NavLink>
-          <div className="flex-1" />
           <button onClick={toggleDark} className="p-3 rounded-lg text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors" title="Toggle dark mode">
             {dark ? <Sun size={20} /> : <Moon size={20} />}
           </button>
@@ -61,6 +83,7 @@ export default function App() {
           <Routes>
             <Route path="/" element={hasToken ? <PlanList /> : <Navigate to="/settings" />} />
             <Route path="/plan/:id" element={<PlanDetail />} />
+            <Route path="/history" element={hasToken ? <History /> : <Navigate to="/settings" />} />
             <Route path="/stats" element={hasToken ? <Stats /> : <Navigate to="/settings" />} />
             <Route path="/settings" element={<SettingsPage onTokenSet={() => setHasToken(true)} />} />
           </Routes>

@@ -39,7 +39,7 @@ export default function PlanForm({ plan, onClose }: Props) {
     } else {
       invoke<string>('get_default_project').then(setProjectId)
     }
-    invoke<{ id: string; name: string }[]>('get_projects').then(setProjects).catch(() => {})
+    invoke<{ id: string; name: string }[]>('get_projects').then(ps => setProjects(ps.filter(p => p.name !== 'Inbox'))).catch(() => {})
   }, [plan])
 
   async function handleSubmit(e: React.FormEvent) {

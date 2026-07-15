@@ -24,7 +24,7 @@ export default function SettingsPage({ onTokenSet }: { onTokenSet: () => void })
   async function loadProjects() {
     try {
       const p = await invoke<{ id: string; name: string }[]>('get_projects')
-      setProjects(p)
+      setProjects(p.filter((p: { name: string }) => p.name !== 'Inbox'))
     } catch { /* ignore */ }
   }
 
