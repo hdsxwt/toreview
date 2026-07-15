@@ -2,6 +2,7 @@ use crate::database::get_setting;
 use crate::ebbinghaus;
 use crate::todoist;
 use crate::DbState;
+use futures::future::join_all;
 use rusqlite::params;
 use serde::{Deserialize, Serialize};
 use tauri::State;
@@ -686,30 +687,50 @@ pub async fn create_plan(
         ).map_err(|e| e.to_string())?;
     }
 
-    for rd in &review_dates {
-        {
-            let db = state.db.lock().map_err(|e| e.to_string())?;
+    // Batch INSERT all review_tasks rows in one lock
+    {
+        let db = state.db.lock().map_err(|e| e.to_string())?;
+        for rd in &review_dates {
             db.execute(
                 "INSERT INTO review_tasks (id, plan_id, day_number, review_date, subtask_id, completed)
                  VALUES (?1, ?2, ?3, ?4, '', 0)",
                 params![gen_id(), plan_id, rd.day_number, rd.date],
             ).map_err(|e| e.to_string())?;
         }
+    }
 
-        let subtask_body = serde_json::json!({
-            "content": format!("Review: {} (Day {})", name, rd.day_number),
-            "priority": subtask_priority,
-            "due_date": rd.date,
-            "labels": tags_array,
-            "parent_id": parent_task.id,
-        });
-        let subtask = todoist::create_task(&client, &token, &subtask_body).await?;
+    // Fire all 6 subtask creation API calls in parallel
+    let subtask_futures: Vec<_> = review_dates.iter().map(|rd| {
+        let client = &client;
+        let token = &token;
+        let name = &name;
+        let tags_array = &tags_array;
+        let parent_task_id = &parent_task.id;
+        async move {
+            let subtask_body = serde_json::json!({
+                "content": format!("Review: {} (Day {})", name, rd.day_number),
+                "priority": subtask_priority,
+                "due_date": rd.date,
+                "labels": tags_array,
+                "parent_id": parent_task_id,
+            });
+            let subtask = todoist::create_task(client, token, &subtask_body).await?;
+            Ok::<_, String>((rd.day_number, subtask.id))
+        }
+    }).collect();
 
+    let subtask_results = join_all(subtask_futures).await;
+
+    // Batch UPDATE all subtask_ids in one lock
+    {
         let db = state.db.lock().map_err(|e| e.to_string())?;
-        db.execute(
-            "UPDATE review_tasks SET subtask_id = ?1 WHERE plan_id = ?2 AND day_number = ?3",
-            params![subtask.id, plan_id, rd.day_number],
-        ).map_err(|e| e.to_string())?;
+        for result in subtask_results {
+            let (day_number, subtask_id) = result?;
+            db.execute(
+                "UPDATE review_tasks SET subtask_id = ?1 WHERE plan_id = ?2 AND day_number = ?3",
+                params![subtask_id, plan_id, day_number],
+            ).map_err(|e| e.to_string())?;
+        }
     }
 
     Ok(IdResult { id: plan_id })
@@ -829,9 +850,13 @@ pub async fn update_plan(
     });
     todoist::update_task(&client, &token, &parent_task_id, &update_body).await?;
 
-    for sid in &old_subtask_ids {
-        let _ = todoist::delete_task(&client, &token, sid).await;
-    }
+    // Delete old subtasks in parallel
+    let delete_futures: Vec<_> = old_subtask_ids.iter().map(|sid| {
+        let client = &client;
+        let token = &token;
+        async move { let _ = todoist::delete_task(client, token, sid).await; }
+    }).collect();
+    join_all(delete_futures).await;
 
     // Delete and recreate review tasks
     {
@@ -844,30 +869,51 @@ pub async fn update_plan(
     }
 
     let review_dates = ebbinghaus::generate_review_dates(&data.start_date);
-    for rd in &review_dates {
-        {
-            let db = state.db.lock().map_err(|e| e.to_string())?;
+
+    // Batch INSERT all review_tasks in one lock
+    {
+        let db = state.db.lock().map_err(|e| e.to_string())?;
+        for rd in &review_dates {
             db.execute(
                 "INSERT INTO review_tasks (id, plan_id, day_number, review_date, subtask_id, completed)
                  VALUES (?1, ?2, ?3, ?4, '', 0)",
                 params![gen_id(), data.id, rd.day_number, rd.date],
             ).map_err(|e| e.to_string())?;
         }
+    }
 
-        let subtask_body = serde_json::json!({
-            "content": format!("Review: {} (Day {})", data.name, rd.day_number),
-            "priority": subtask_priority,
-            "due_date": rd.date,
-            "labels": tags_array,
-            "parent_id": parent_task_id,
-        });
-        let subtask = todoist::create_task(&client, &token, &subtask_body).await?;
+    // Create new subtasks in parallel
+    let subtask_futures: Vec<_> = review_dates.iter().map(|rd| {
+        let client = &client;
+        let token = &token;
+        let name = &data.name;
+        let tags_array = &tags_array;
+        let parent_task_id = &parent_task_id;
+        async move {
+            let subtask_body = serde_json::json!({
+                "content": format!("Review: {} (Day {})", name, rd.day_number),
+                "priority": subtask_priority,
+                "due_date": rd.date,
+                "labels": tags_array,
+                "parent_id": parent_task_id,
+            });
+            let subtask = todoist::create_task(client, token, &subtask_body).await?;
+            Ok::<_, String>((rd.day_number, subtask.id))
+        }
+    }).collect();
 
+    let subtask_results = join_all(subtask_futures).await;
+
+    // Batch UPDATE all subtask_ids in one lock
+    {
         let db = state.db.lock().map_err(|e| e.to_string())?;
-        db.execute(
-            "UPDATE review_tasks SET subtask_id = ?1 WHERE plan_id = ?2 AND day_number = ?3",
-            params![subtask.id, data.id, rd.day_number],
-        ).map_err(|e| e.to_string())?;
+        for result in subtask_results {
+            let (day_number, subtask_id) = result?;
+            db.execute(
+                "UPDATE review_tasks SET subtask_id = ?1 WHERE plan_id = ?2 AND day_number = ?3",
+                params![subtask_id, data.id, day_number],
+            ).map_err(|e| e.to_string())?;
+        }
     }
 
     Ok(SuccessResult { success: true })
@@ -893,14 +939,21 @@ pub async fn delete_plan(
         (token, subtask_ids, parent_task_id)
     };
 
-    for sid in &subtask_ids {
-        let _ = todoist::delete_task(&client, &token, sid).await;
-    }
+    // Collect all task IDs to delete
+    let mut delete_ids: Vec<String> = subtask_ids.iter().filter(|s| !s.is_empty()).cloned().collect();
     if let Some(ptid) = &parent_task_id {
         if !ptid.is_empty() {
-            let _ = todoist::delete_task(&client, &token, ptid).await;
+            delete_ids.push(ptid.clone());
         }
     }
+
+    // Delete all Todoist tasks in parallel
+    let delete_futures: Vec<_> = delete_ids.iter().map(|sid| {
+        let client = &client;
+        let token = &token;
+        async move { let _ = todoist::delete_task(client, token, sid).await; }
+    }).collect();
+    join_all(delete_futures).await;
 
     {
         let db = state.db.lock().map_err(|e| e.to_string())?;
@@ -933,20 +986,38 @@ pub async fn sync_plan(
         (token, reviews)
     };
 
-    for r in &reviews {
-        if r.subtask_id.is_empty() {
-            continue;
-        }
-        if let Ok(task) = todoist::get_task(&client, &token, &r.subtask_id).await {
-            let is_completed = if task.checked { 1 } else { 0 };
-            if is_completed != r.completed {
-                let db = state.db.lock().map_err(|e| e.to_string())?;
-                db.execute(
-                    "UPDATE review_tasks SET completed = ?1 WHERE id = ?2",
-                    params![is_completed, r.id],
-                )
-                .map_err(|e| e.to_string())?;
+    // Fetch all task statuses in parallel
+    let sync_futures: Vec<_> = reviews.iter().filter(|r| !r.subtask_id.is_empty()).map(|r| {
+        let client = &client;
+        let token = &token;
+        let review_id = r.id.clone();
+        let subtask_id = r.subtask_id.clone();
+        let local_completed = r.completed;
+        async move {
+            match todoist::get_task(client, token, &subtask_id).await {
+                Ok(task) => {
+                    let is_completed = if task.checked { 1 } else { 0 };
+                    if is_completed != local_completed {
+                        Some((review_id, is_completed))
+                    } else {
+                        None
+                    }
+                }
+                Err(_) => None,
             }
+        }
+    }).collect();
+
+    let updates: Vec<(String, i32)> = join_all(sync_futures).await.into_iter().flatten().collect();
+
+    // Batch UPDATE all changes in one lock
+    if !updates.is_empty() {
+        let db = state.db.lock().map_err(|e| e.to_string())?;
+        for (review_id, is_completed) in &updates {
+            db.execute(
+                "UPDATE review_tasks SET completed = ?1 WHERE id = ?2",
+                params![is_completed, review_id],
+            ).map_err(|e| e.to_string())?;
         }
     }
 
@@ -989,17 +1060,38 @@ pub async fn sync_all_plans(
         (token, reviews)
     };
 
-    for (review_id, subtask_id, local_completed) in &reviews {
-        if let Ok(task) = todoist::get_task(&client, &token, subtask_id).await {
-            let is_completed = if task.checked { 1 } else { 0 };
-            if is_completed != *local_completed {
-                let db = state.db.lock().map_err(|e| e.to_string())?;
-                db.execute(
-                    "UPDATE review_tasks SET completed = ?1 WHERE id = ?2",
-                    params![is_completed, review_id],
-                )
-                .map_err(|e| e.to_string())?;
+    // Fetch all task statuses in parallel
+    let sync_futures: Vec<_> = reviews.iter().map(|(review_id, subtask_id, local_completed)| {
+        let client = &client;
+        let token = &token;
+        let review_id = review_id.clone();
+        let subtask_id = subtask_id.clone();
+        let local_completed = *local_completed;
+        async move {
+            match todoist::get_task(client, token, &subtask_id).await {
+                Ok(task) => {
+                    let is_completed = if task.checked { 1 } else { 0 };
+                    if is_completed != local_completed {
+                        Some((review_id, is_completed))
+                    } else {
+                        None
+                    }
+                }
+                Err(_) => None,
             }
+        }
+    }).collect();
+
+    let updates: Vec<(String, i32)> = join_all(sync_futures).await.into_iter().flatten().collect();
+
+    // Batch UPDATE all changes in one lock
+    if !updates.is_empty() {
+        let db = state.db.lock().map_err(|e| e.to_string())?;
+        for (review_id, is_completed) in &updates {
+            db.execute(
+                "UPDATE review_tasks SET completed = ?1 WHERE id = ?2",
+                params![is_completed, review_id],
+            ).map_err(|e| e.to_string())?;
         }
     }
 
