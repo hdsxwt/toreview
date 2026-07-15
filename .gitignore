@@ -7,3 +7,5 @@ dist-ssr/
 .DS_Store
 Thumbs.db
 src-tauri/target/
+# TypeScript compiled output in src/
+src/**/*.js
