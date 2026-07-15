@@ -164,7 +164,7 @@ pub async fn delete_task(
 pub struct TaskDetail {
     pub id: String,
     pub content: String,
-    pub is_completed: bool,
+    pub checked: bool,
     pub priority: i32,
     pub labels: Vec<String>,
     pub due: Option<DueDate>,
@@ -194,7 +194,7 @@ pub async fn get_task(
 pub struct SubTaskInfo {
     pub id: String,
     pub content: String,
-    pub is_completed: bool,
+    pub checked: bool,
     pub parent_id: Option<String>,
     pub due: Option<DueDate>,
 }

@@ -609,7 +609,7 @@ pub async fn sync_plan(
             continue;
         }
         if let Ok(task) = todoist::get_task(&client, &token, &r.subtask_id).await {
-            let is_completed = if task.is_completed { 1 } else { 0 };
+            let is_completed = if task.checked { 1 } else { 0 };
             if is_completed != r.completed {
                 let db = state.db.lock().map_err(|e| e.to_string())?;
                 db.execute(
@@ -646,34 +646,30 @@ pub async fn sync_all_plans(
     state: State<'_, DbState>,
 ) -> Result<Vec<PlanListItem>, String> {
     let client = reqwest::Client::new();
-    let token = {
+    let (token, reviews) = {
         let db = state.db.lock().map_err(|e| e.to_string())?;
-        get_token_from_state(&db)?
-    };
-
-    let all_tasks = todoist::get_all_tasks(&client, &token).await?;
-
-    {
-        let db = state.db.lock().map_err(|e| e.to_string())?;
+        let token = get_token_from_state(&db)?;
         let mut stmt = db
-            .prepare("SELECT subtask_id, completed FROM review_tasks WHERE subtask_id != ''")
+            .prepare("SELECT id, subtask_id, completed FROM review_tasks WHERE subtask_id != ''")
             .map_err(|e| e.to_string())?;
-        let local_tasks: Vec<(String, i32)> = stmt
-            .query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, i32>(1)?)))
+        let reviews: Vec<(String, String, i32)> = stmt
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
             .map_err(|e| e.to_string())?
             .collect::<Result<Vec<_>, _>>()
             .map_err(|e| e.to_string())?;
+        (token, reviews)
+    };
 
-        for (subtask_id, local_completed) in &local_tasks {
-            if let Some(task) = all_tasks.iter().find(|t| t.id == *subtask_id) {
-                let is_completed = if task.is_completed { 1 } else { 0 };
-                if is_completed != *local_completed {
-                    db.execute(
-                        "UPDATE review_tasks SET completed = ?1 WHERE subtask_id = ?2",
-                        params![is_completed, subtask_id],
-                    )
-                    .map_err(|e| e.to_string())?;
-                }
+    for (review_id, subtask_id, local_completed) in &reviews {
+        if let Ok(task) = todoist::get_task(&client, &token, subtask_id).await {
+            let is_completed = if task.checked { 1 } else { 0 };
+            if is_completed != *local_completed {
+                let db = state.db.lock().map_err(|e| e.to_string())?;
+                db.execute(
+                    "UPDATE review_tasks SET completed = ?1 WHERE id = ?2",
+                    params![is_completed, review_id],
+                )
+                .map_err(|e| e.to_string())?;
             }
         }
     }
