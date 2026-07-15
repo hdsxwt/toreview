@@ -39,6 +39,8 @@ export default function PlanList() {
   useEffect(() => { loadPlans() }, [loadPlans])
 
   const filtered = plans.filter(p =>
+    p.total_reviews === 0 || p.completed_reviews < p.total_reviews
+  ).filter(p =>
     p.name.toLowerCase().includes(search.toLowerCase()) ||
     p.tags.toLowerCase().includes(search.toLowerCase())
   )
