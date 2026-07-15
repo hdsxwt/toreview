@@ -208,3 +208,169 @@ pub async fn get_all_tasks(
         serde_json::from_value(val).map_err(|e| format!("Parse error: {}", e))?;
     Ok(paginated.results)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_base_url_correct() {
+        assert_eq!(BASE_URL, "https://api.todoist.com/api/v1");
+    }
+
+    #[test]
+    fn test_headers_contains_auth() {
+        let h = headers("test-token-123");
+        assert_eq!(h.get("Authorization").unwrap(), "Bearer test-token-123");
+        assert_eq!(h.get("Content-Type").unwrap(), "application/json");
+    }
+
+    #[test]
+    fn test_deserialize_create_task_response() {
+        let json = serde_json::json!({"id": "task-abc-123", "content": "Buy milk", "priority": 4});
+        let resp: CreateTaskResponse = serde_json::from_value(json).unwrap();
+        assert_eq!(resp.id, "task-abc-123");
+    }
+
+    #[test]
+    fn test_deserialize_project() {
+        let json = serde_json::json!({"id": "proj-1", "name": "My Project", "color": "red"});
+        let proj: Project = serde_json::from_value(json).unwrap();
+        assert_eq!(proj.id, "proj-1");
+        assert_eq!(proj.name, "My Project");
+    }
+
+    #[test]
+    fn test_deserialize_paginated_projects() {
+        let json = serde_json::json!({
+            "results": [
+                {"id": "p1", "name": "Project 1"},
+                {"id": "p2", "name": "Project 2"}
+            ],
+            "next_cursor": null
+        });
+        let paginated: PaginatedResponse<Project> = serde_json::from_value(json).unwrap();
+        assert_eq!(paginated.results.len(), 2);
+        assert_eq!(paginated.results[0].id, "p1");
+        assert_eq!(paginated.results[1].name, "Project 2");
+    }
+
+    #[test]
+    fn test_deserialize_paginated_empty() {
+        let json = serde_json::json!({"results": [], "next_cursor": null});
+        let paginated: PaginatedResponse<Project> = serde_json::from_value(json).unwrap();
+        assert!(paginated.results.is_empty());
+    }
+
+    #[test]
+    fn test_deserialize_task_detail_checked_true() {
+        let json = serde_json::json!({
+            "id": "task-1",
+            "content": "Review Math",
+            "checked": true,
+            "priority": 2,
+            "labels": ["math", "exam"],
+            "due": {"date": "2026-01-02", "string": "Jan 2", "datetime": null, "timezone": null}
+        });
+        let task: TaskDetail = serde_json::from_value(json).unwrap();
+        assert_eq!(task.id, "task-1");
+        assert_eq!(task.content, "Review Math");
+        assert!(task.checked);
+        assert_eq!(task.priority, 2);
+        assert_eq!(task.labels.len(), 2);
+        assert_eq!(task.labels[0], "math");
+        let due = task.due.unwrap();
+        assert_eq!(due.date, "2026-01-02");
+    }
+
+    #[test]
+    fn test_deserialize_task_detail_checked_false() {
+        let json = serde_json::json!({
+            "id": "task-2",
+            "content": "Review Physics",
+            "checked": false,
+            "priority": 4,
+            "labels": [],
+            "due": null
+        });
+        let task: TaskDetail = serde_json::from_value(json).unwrap();
+        assert!(!task.checked);
+        assert!(task.due.is_none());
+        assert!(task.labels.is_empty());
+    }
+
+    #[test]
+    fn test_deserialize_task_detail_missing_checked_defaults_false() {
+        let json = serde_json::json!({
+            "id": "task-3",
+            "content": "No checked field",
+            "priority": 1,
+            "labels": [],
+            "due": null
+        });
+        let result: Result<TaskDetail, _> = serde_json::from_value(json);
+        assert!(result.is_err(), "checked field is required, missing should error");
+    }
+
+    #[test]
+    fn test_deserialize_subtask_info() {
+        let json = serde_json::json!({
+            "id": "sub-1",
+            "content": "Review: Math (Day 1)",
+            "checked": false,
+            "parent_id": "parent-abc",
+            "due": {"date": "2026-01-02"}
+        });
+        let subtask: SubTaskInfo = serde_json::from_value(json).unwrap();
+        assert_eq!(subtask.id, "sub-1");
+        assert!(!subtask.checked);
+        assert_eq!(subtask.parent_id.unwrap(), "parent-abc");
+        assert_eq!(subtask.due.unwrap().date, "2026-01-02");
+    }
+
+    #[test]
+    fn test_deserialize_subtask_info_no_parent() {
+        let json = serde_json::json!({
+            "id": "sub-2",
+            "content": "Top level task",
+            "checked": true,
+            "parent_id": null,
+            "due": null
+        });
+        let subtask: SubTaskInfo = serde_json::from_value(json).unwrap();
+        assert!(subtask.checked);
+        assert!(subtask.parent_id.is_none());
+        assert!(subtask.due.is_none());
+    }
+
+    #[test]
+    fn test_due_date_deserialize() {
+        let json = serde_json::json!({"date": "2026-12-31"});
+        let due: DueDate = serde_json::from_value(json).unwrap();
+        assert_eq!(due.date, "2026-12-31");
+    }
+
+    #[test]
+    fn test_create_task_response_ignores_extra_fields() {
+        let json = serde_json::json!({
+            "id": "task-new",
+            "content": "New Task",
+            "priority": 4,
+            "checked": false,
+            "labels": [],
+            "project_id": "proj-1"
+        });
+        let resp: CreateTaskResponse = serde_json::from_value(json).unwrap();
+        assert_eq!(resp.id, "task-new");
+    }
+
+    #[test]
+    fn test_paginated_response_ignores_next_cursor() {
+        let json = serde_json::json!({
+            "results": [{"id": "p1", "name": "P1"}],
+            "next_cursor": "cursor-abc-123"
+        });
+        let paginated: PaginatedResponse<Project> = serde_json::from_value(json).unwrap();
+        assert_eq!(paginated.results.len(), 1);
+    }
+}

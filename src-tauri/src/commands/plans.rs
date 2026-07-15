@@ -236,6 +236,335 @@ mod tests {
         let remaining: i32 = db.query_row("SELECT COUNT(*) FROM plans", [], |row| row.get(0)).unwrap();
         assert_eq!(remaining, 1);
     }
+
+    #[test]
+    fn test_create_plan_input_deserialize() {
+        let json = serde_json::json!({
+            "name": "Math Review",
+            "description": "Calculus chapter 3",
+            "startDate": "2026-01-01",
+            "priority": 2,
+            "tags": "math, exam",
+            "projectId": "proj-123"
+        });
+        let input: CreatePlanInput = serde_json::from_value(json).unwrap();
+        assert_eq!(input.name, "Math Review");
+        assert_eq!(input.description, "Calculus chapter 3");
+        assert_eq!(input.start_date, "2026-01-01");
+        assert_eq!(input.priority, 2);
+        assert_eq!(input.tags, "math, exam");
+        assert_eq!(input.project_id, "proj-123");
+    }
+
+    #[test]
+    fn test_create_plan_input_empty_description() {
+        let json = serde_json::json!({
+            "name": "Plan",
+            "description": "",
+            "startDate": "2026-01-01",
+            "priority": 4,
+            "tags": "",
+            "projectId": ""
+        });
+        let input: CreatePlanInput = serde_json::from_value(json).unwrap();
+        assert_eq!(input.description, "");
+        assert_eq!(input.tags, "");
+        assert_eq!(input.project_id, "");
+    }
+
+    #[test]
+    fn test_update_plan_input_deserialize() {
+        let json = serde_json::json!({
+            "id": "plan-abc",
+            "name": "Updated Plan",
+            "description": "New desc",
+            "startDate": "2026-02-01",
+            "priority": 1,
+            "tags": "updated, tag",
+            "projectId": "proj-456"
+        });
+        let input: UpdatePlanInput = serde_json::from_value(json).unwrap();
+        assert_eq!(input.id, "plan-abc");
+        assert_eq!(input.name, "Updated Plan");
+        assert_eq!(input.priority, 1);
+        assert_eq!(input.tags, "updated, tag");
+    }
+
+    #[test]
+    fn test_review_data_serialize_deserialize() {
+        let review = ReviewData {
+            id: "r1".into(),
+            plan_id: "p1".into(),
+            day_number: 1,
+            review_date: "2026-01-02".into(),
+            subtask_id: "sub-1".into(),
+            completed: 1,
+        };
+        let json = serde_json::to_string(&review).unwrap();
+        let deserialized: ReviewData = serde_json::from_str(&json).unwrap();
+        assert_eq!(deserialized.id, "r1");
+        assert_eq!(deserialized.day_number, 1);
+        assert_eq!(deserialized.completed, 1);
+        assert_eq!(deserialized.subtask_id, "sub-1");
+    }
+
+    #[test]
+    fn test_review_data_default_incomplete() {
+        let review = ReviewData {
+            id: "r2".into(),
+            plan_id: "p1".into(),
+            day_number: 2,
+            review_date: "2026-01-03".into(),
+            subtask_id: String::new(),
+            completed: 0,
+        };
+        assert_eq!(review.completed, 0);
+        assert!(review.subtask_id.is_empty());
+    }
+
+    #[test]
+    fn test_plan_with_reviews_serialize() {
+        let plan = PlanData {
+            id: "p1".into(),
+            name: "Test Plan".into(),
+            description: "".into(),
+            start_date: "2026-01-01".into(),
+            priority: 4,
+            tags: "".into(),
+            project_id: "".into(),
+            parent_task_id: "pt-1".into(),
+            created_at: "2026-01-01T00:00:00".into(),
+            updated_at: "2026-01-01T00:00:00".into(),
+        };
+        let reviews = vec![
+            ReviewData {
+                id: "r1".into(), plan_id: "p1".into(), day_number: 1,
+                review_date: "2026-01-02".into(), subtask_id: "sub-1".into(), completed: 0,
+            },
+        ];
+        let pwr = PlanWithReviews { plan, reviews };
+        let json = serde_json::to_string(&pwr).unwrap();
+        assert!(json.contains("Test Plan"));
+        assert!(json.contains("sub-1"));
+    }
+
+    #[test]
+    fn test_plan_insert_and_query_all_fields() {
+        let db = test_db();
+        db.execute(
+            "INSERT INTO plans (id, name, description, start_date, priority, tags, project_id, parent_task_id)
+             VALUES ('p-test', 'Test Plan', 'Description', '2026-03-01', 2, 'tag1, tag2', 'proj-x', 'pt-x')",
+            [],
+        ).unwrap();
+        let plan = db.query_row("SELECT * FROM plans WHERE id = 'p-test'", [], |row| {
+            Ok(PlanData {
+                id: row.get(0)?, name: row.get(1)?, description: row.get(2)?,
+                start_date: row.get(3)?, priority: row.get(4)?, tags: row.get(5)?,
+                project_id: row.get(6)?, parent_task_id: row.get(7)?,
+                created_at: row.get(8)?, updated_at: row.get(9)?,
+            })
+        }).unwrap();
+        assert_eq!(plan.name, "Test Plan");
+        assert_eq!(plan.description, "Description");
+        assert_eq!(plan.start_date, "2026-03-01");
+        assert_eq!(plan.priority, 2);
+        assert_eq!(plan.tags, "tag1, tag2");
+        assert_eq!(plan.project_id, "proj-x");
+        assert_eq!(plan.parent_task_id, "pt-x");
+    }
+
+    #[test]
+    fn test_plan_update_metadata() {
+        let db = test_db();
+        db.execute(
+            "INSERT INTO plans (id, name, start_date, priority)
+             VALUES ('p-upd', 'Original', '2026-01-01', 4)",
+            [],
+        ).unwrap();
+        db.execute(
+            "UPDATE plans SET name=?1, priority=?2, tags=?3 WHERE id=?4",
+            params!["Updated", 2, "new-tag", "p-upd"],
+        ).unwrap();
+        let name: String = db.query_row(
+            "SELECT name FROM plans WHERE id = 'p-upd'", [], |row| row.get(0)
+        ).unwrap();
+        assert_eq!(name, "Updated");
+        let priority: i32 = db.query_row(
+            "SELECT priority FROM plans WHERE id = 'p-upd'", [], |row| row.get(0)
+        ).unwrap();
+        assert_eq!(priority, 2);
+    }
+
+    #[test]
+    fn test_review_task_toggle_completed() {
+        let db = test_db();
+        db.execute(
+            "INSERT INTO plans (id, name, start_date, priority) VALUES ('p1', 'Plan', '2026-01-01', 4)",
+            [],
+        ).unwrap();
+        db.execute(
+            "INSERT INTO review_tasks (id, plan_id, day_number, review_date, subtask_id, completed)
+             VALUES ('r1', 'p1', 1, '2026-01-02', 'sub-1', 0)",
+            [],
+        ).unwrap();
+        // Toggle to completed
+        db.execute("UPDATE review_tasks SET completed = 1 WHERE id = 'r1'", []).unwrap();
+        let completed: i32 = db.query_row(
+            "SELECT completed FROM review_tasks WHERE id = 'r1'", [], |row| row.get(0)
+        ).unwrap();
+        assert_eq!(completed, 1);
+        // Toggle back to incomplete
+        db.execute("UPDATE review_tasks SET completed = 0 WHERE id = 'r1'", []).unwrap();
+        let completed: i32 = db.query_row(
+            "SELECT completed FROM review_tasks WHERE id = 'r1'", [], |row| row.get(0)
+        ).unwrap();
+        assert_eq!(completed, 0);
+    }
+
+    #[test]
+    fn test_list_plans_ordering() {
+        let db = test_db();
+        db.execute(
+            "INSERT INTO plans (id, name, start_date, priority, created_at) VALUES ('p1', 'First', '2026-01-01', 4, '2026-01-01')",
+            [],
+        ).unwrap();
+        db.execute(
+            "INSERT INTO plans (id, name, start_date, priority, created_at) VALUES ('p2', 'Second', '2026-01-02', 4, '2026-01-02')",
+            [],
+        ).unwrap();
+        let mut stmt = db.prepare(
+            "SELECT p.*,
+                (SELECT COUNT(*) FROM review_tasks WHERE plan_id = p.id) AS total_reviews,
+                (SELECT COUNT(*) FROM review_tasks WHERE plan_id = p.id AND completed = 1) AS completed_reviews
+             FROM plans p ORDER BY p.created_at DESC",
+        ).unwrap();
+        let rows: Vec<String> = stmt.query_map([], |row| row.get::<_, String>(1))
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+        // Most recent first (DESC)
+        assert_eq!(rows[0], "Second");
+        assert_eq!(rows[1], "First");
+    }
+
+    #[test]
+    fn test_sync_plan_update_logic() {
+        let db = test_db();
+        db.execute(
+            "INSERT INTO plans (id, name, start_date, priority) VALUES ('p1', 'Plan', '2026-01-01', 4)",
+            [],
+        ).unwrap();
+        db.execute(
+            "INSERT INTO review_tasks (id, plan_id, day_number, review_date, subtask_id, completed)
+             VALUES ('r1', 'p1', 1, '2026-01-02', 'sub-1', 0)",
+            [],
+        ).unwrap();
+        db.execute(
+            "INSERT INTO review_tasks (id, plan_id, day_number, review_date, subtask_id, completed)
+             VALUES ('r2', 'p1', 2, '2026-01-03', 'sub-2', 0)",
+            [],
+        ).unwrap();
+        // Simulate sync: mark r1 as completed
+        db.execute("UPDATE review_tasks SET completed = 1 WHERE subtask_id = 'sub-1'", []).unwrap();
+        let c1: i32 = db.query_row("SELECT completed FROM review_tasks WHERE subtask_id = 'sub-1'", [], |row| row.get(0)).unwrap();
+        let c2: i32 = db.query_row("SELECT completed FROM review_tasks WHERE subtask_id = 'sub-2'", [], |row| row.get(0)).unwrap();
+        assert_eq!(c1, 1);
+        assert_eq!(c2, 0);
+        // Aggregate counts should reflect changes
+        let total: i32 = db.query_row("SELECT COUNT(*) FROM review_tasks WHERE plan_id = 'p1'", [], |row| row.get(0)).unwrap();
+        let completed_count: i32 = db.query_row("SELECT COUNT(*) FROM review_tasks WHERE plan_id = 'p1' AND completed = 1", [], |row| row.get(0)).unwrap();
+        assert_eq!(total, 2);
+        assert_eq!(completed_count, 1);
+    }
+
+    #[test]
+    fn test_delete_plan_orphaned_review_tasks() {
+        let db = test_db();
+        db.execute(
+            "INSERT INTO plans (id, name, start_date, priority) VALUES ('p1', 'Plan', '2026-01-01', 4)",
+            [],
+        ).unwrap();
+        db.execute(
+            "INSERT INTO review_tasks (id, plan_id, day_number, review_date) VALUES ('r1', 'p1', 1, '2026-01-02')",
+            [],
+        ).unwrap();
+        // Delete reviews first, then plan
+        db.execute("DELETE FROM review_tasks WHERE plan_id = 'p1'", []).unwrap();
+        db.execute("DELETE FROM plans WHERE id = 'p1'", []).unwrap();
+        let plan_count: i32 = db.query_row("SELECT COUNT(*) FROM plans", [], |row| row.get(0)).unwrap();
+        let review_count: i32 = db.query_row("SELECT COUNT(*) FROM review_tasks", [], |row| row.get(0)).unwrap();
+        assert_eq!(plan_count, 0);
+        assert_eq!(review_count, 0);
+    }
+
+    #[test]
+    fn test_create_plan_insert_all_reviews() {
+        let db = test_db();
+        let plan_id = "p-new";
+        let review_dates = ebbinghaus::generate_review_dates("2026-01-01");
+        db.execute(
+            "INSERT INTO plans (id, name, start_date, priority) VALUES (?1, 'New Plan', '2026-01-01', 2)",
+            params![plan_id],
+        ).unwrap();
+        for rd in &review_dates {
+            db.execute(
+                "INSERT INTO review_tasks (id, plan_id, day_number, review_date, subtask_id, completed)
+                 VALUES (?1, ?2, ?3, ?4, '', 0)",
+                params![gen_id(), plan_id, rd.day_number, rd.date],
+            ).unwrap();
+        }
+        let count: i32 = db.query_row(
+            "SELECT COUNT(*) FROM review_tasks WHERE plan_id = ?1", params![plan_id], |row| row.get(0)
+        ).unwrap();
+        assert_eq!(count, 6);
+        // Verify day numbers
+        let mut stmt = db.prepare(
+            "SELECT day_number FROM review_tasks WHERE plan_id = ?1 ORDER BY day_number"
+        ).unwrap();
+        let days: Vec<i32> = stmt.query_map(params![plan_id], |row| row.get(0))
+            .unwrap().collect::<Result<Vec<_>, _>>().unwrap();
+        assert_eq!(days, vec![1, 2, 4, 7, 15, 30]);
+    }
+
+    #[test]
+    fn test_id_result_serialization() {
+        let result = IdResult { id: "uuid-123".into() };
+        let json = serde_json::to_string(&result).unwrap();
+        assert_eq!(json, "{\"id\":\"uuid-123\"}");
+    }
+
+    #[test]
+    fn test_success_result_serialization() {
+        let result = SuccessResult { success: true };
+        let json = serde_json::to_string(&result).unwrap();
+        assert_eq!(json, "{\"success\":true}");
+    }
+
+    #[test]
+    fn test_plan_list_item_with_zero_reviews() {
+        let db = test_db();
+        db.execute(
+            "INSERT INTO plans (id, name, start_date, priority) VALUES ('p-zero', 'Empty Plan', '2026-01-01', 4)",
+            [],
+        ).unwrap();
+        let mut stmt = db.prepare(
+            "SELECT p.*,
+                (SELECT COUNT(*) FROM review_tasks WHERE plan_id = p.id) AS total_reviews,
+                (SELECT COUNT(*) FROM review_tasks WHERE plan_id = p.id AND completed = 1) AS completed_reviews
+             FROM plans p WHERE p.id = 'p-zero'",
+        ).unwrap();
+        let item = stmt.query_row([], |row| {
+            Ok(PlanListItem {
+                id: row.get(0)?, name: row.get(1)?, description: row.get(2)?,
+                start_date: row.get(3)?, priority: row.get(4)?, tags: row.get(5)?,
+                project_id: row.get(6)?, parent_task_id: row.get(7)?,
+                created_at: row.get(8)?, updated_at: row.get(9)?,
+                total_reviews: row.get(10)?, completed_reviews: row.get(11)?,
+            })
+        }).unwrap();
+        assert_eq!(item.total_reviews, 0);
+        assert_eq!(item.completed_reviews, 0);
+    }
 }
 
 #[derive(Debug, Serialize)]

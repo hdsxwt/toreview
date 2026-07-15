@@ -85,4 +85,61 @@ mod tests {
         let dates = generate_review_dates("2024-02-28");
         assert_eq!(dates[0].date, "2024-02-29");
     }
+
+    #[test]
+    fn test_non_leap_year_february() {
+        let dates = generate_review_dates("2025-02-28");
+        assert_eq!(dates[0].date, "2025-03-01");
+    }
+
+    #[test]
+    fn test_year_boundary() {
+        let dates = generate_review_dates("2025-12-31");
+        assert_eq!(dates[0].date, "2026-01-01");
+    }
+
+    #[test]
+    fn test_month_boundary() {
+        let dates = generate_review_dates("2026-01-31");
+        assert_eq!(dates[0].date, "2026-02-01");
+    }
+
+    #[test]
+    fn test_review_date_struct_serialization() {
+        let rd = ReviewDate {
+            day_number: 7,
+            date: "2026-01-08".into(),
+        };
+        let json = serde_json::to_string(&rd).unwrap();
+        assert!(json.contains("\"day_number\":7"));
+        assert!(json.contains("\"date\":\"2026-01-08\""));
+    }
+
+    #[test]
+    fn test_max_interval_spans_months() {
+        let dates = generate_review_dates("2026-01-01");
+        // Day 30 = Jan 1 + 30 = Jan 31
+        assert_eq!(dates[5].date, "2026-01-31");
+    }
+
+    #[test]
+    fn test_total_duration_from_start() {
+        let dates = generate_review_dates("2026-01-01");
+        // Total span: 30 days from start
+        assert_eq!(dates[5].date, "2026-01-31");
+        assert_eq!(dates[0].date, "2026-01-02");
+    }
+
+    #[test]
+    fn test_inherit_priority_zero() {
+        // Zero is below valid range but clamps
+        assert_eq!(inherit_priority(0), 1);
+    }
+
+    #[test]
+    fn test_inherit_priority_negative() {
+        // Negative values: min(-1+1, 4) = min(0, 4) = 0... but actually in Rust, min(0, 4) = 0
+        assert_eq!(inherit_priority(-1), 0);
+        assert_eq!(inherit_priority(-5), std::cmp::min(-4, 4));
+    }
 }
