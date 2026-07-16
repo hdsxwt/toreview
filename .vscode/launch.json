@@ -1,0 +1,26 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "type": "lldb",
+      "request": "launch",
+      "name": "Tauri Dev Debug",
+      "cargo": {
+        "args": ["build", "--manifest-path", "src-tauri/Cargo.toml"]
+      },
+      "args": [],
+      "env": {
+        "WEBKIT_DISABLE_COMPOSITING_MODE": "1"
+      }
+    },
+    {
+      "type": "node",
+      "request": "launch",
+      "name": "Vite Dev Server",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["run", "vite-dev"],
+      "console": "integratedTerminal",
+      "problemMatcher": []
+    }
+  ]
+}

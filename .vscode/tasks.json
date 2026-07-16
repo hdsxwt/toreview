@@ -1,0 +1,73 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "dev",
+      "type": "npm",
+      "script": "dev",
+      "problemMatcher": [],
+      "group": { "kind": "build", "isDefault": false },
+      "presentation": { "reveal": "always", "panel": "new" }
+    },
+    {
+      "label": "build",
+      "type": "npm",
+      "script": "build",
+      "problemMatcher": ["$rustc"],
+      "group": { "kind": "build", "isDefault": true }
+    },
+    {
+      "label": "vite-build",
+      "type": "npm",
+      "script": "vite-build",
+      "problemMatcher": ["$tsc"],
+      "group": "build"
+    },
+    {
+      "label": "typecheck",
+      "type": "npm",
+      "script": "typecheck",
+      "problemMatcher": ["$tsc"]
+    },
+    {
+      "label": "cargo check",
+      "type": "cargo",
+      "command": "check",
+      "problemMatcher": ["$rustc"],
+      "options": { "cwd": "src-tauri" },
+      "group": "build"
+    },
+    {
+      "label": "cargo test",
+      "type": "cargo",
+      "command": "test",
+      "problemMatcher": ["$rustc"],
+      "options": { "cwd": "src-tauri" },
+      "group": "test"
+    },
+    {
+      "label": "test (frontend)",
+      "type": "npm",
+      "script": "test",
+      "problemMatcher": [],
+      "group": "test"
+    },
+    {
+      "label": "test (all)",
+      "type": "npm",
+      "script": "test:all",
+      "problemMatcher": ["$rustc", "$tsc"],
+      "group": "test"
+    },
+    {
+      "label": "pre-build",
+      "dependsOn": ["typecheck", "cargo check"],
+      "group": { "kind": "build", "isDefault": false }
+    },
+    {
+      "label": "full check",
+      "dependsOn": ["typecheck", "cargo test"],
+      "group": "test"
+    }
+  ]
+}

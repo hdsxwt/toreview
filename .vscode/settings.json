@@ -1,0 +1,9 @@
+{
+  "files.exclude": {
+    "**/.git": false,
+    "src/**/*.js": true
+  },
+  "rust-analyzer.linkedProjects": ["src-tauri/Cargo.toml"],
+  "rust-analyzer.check.extraArgs": ["--target-dir", "src-tauri/target/rust-analyzer"],
+  "tailwindCSS.experimental.configFile": "tailwind.config.cjs"
+}
