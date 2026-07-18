@@ -672,7 +672,6 @@ pub async fn create_plan(
 
     let mut parent_body = serde_json::json!({
         "content": name,
-        "description": description,
         "priority": to_todoist_priority(priority),
         "labels": tags_array,
     });
@@ -708,11 +707,13 @@ pub async fn create_plan(
         let client = &client;
         let token = &token;
         let name = &name;
+        let description = &description;
         let tags_array = &tags_array;
         let parent_task_id = &parent_task.id;
         async move {
             let subtask_body = serde_json::json!({
                 "content": format!("Review: {} (Day {})", name, rd.day_number),
+                "description": description,
                 "priority": subtask_priority,
                 "due_date": rd.date,
                 "labels": tags_array,
@@ -848,7 +849,6 @@ pub async fn update_plan(
     // Update parent task in Todoist
     let update_body = serde_json::json!({
         "content": data.name,
-        "description": data.description,
         "priority": to_todoist_priority(data.priority),
         "labels": tags_array,
     });
@@ -891,11 +891,13 @@ pub async fn update_plan(
         let client = &client;
         let token = &token;
         let name = &data.name;
+        let description = &data.description;
         let tags_array = &tags_array;
         let parent_task_id = &parent_task_id;
         async move {
             let subtask_body = serde_json::json!({
                 "content": format!("Review: {} (Day {})", name, rd.day_number),
+                "description": description,
                 "priority": subtask_priority,
                 "due_date": rd.date,
                 "labels": tags_array,
