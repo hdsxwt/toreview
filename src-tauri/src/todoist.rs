@@ -199,6 +199,12 @@ pub struct SubTaskInfo {
     pub due: Option<DueDate>,
     #[serde(default)]
     pub project_id: Option<String>,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub priority: i32,
+    #[serde(default)]
+    pub labels: Vec<String>,
 }
 
 pub async fn get_all_tasks(
@@ -230,6 +236,9 @@ pub async fn get_inbox_tasks(
         .map(|t| InboxTask {
             id: t.id,
             content: t.content,
+            description: t.description,
+            priority: if t.priority > 0 && t.priority <= 4 { 5 - t.priority } else { 4 },
+            tags: t.labels.join(", "),
         })
         .collect())
 }
@@ -238,6 +247,9 @@ pub async fn get_inbox_tasks(
 pub struct InboxTask {
     pub id: String,
     pub content: String,
+    pub description: String,
+    pub priority: i32,
+    pub tags: String,
 }
 
 #[cfg(test)]

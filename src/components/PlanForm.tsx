@@ -15,6 +15,9 @@ interface FormData {
 interface InboxTaskItem {
   id: string
   content: string
+  description: string
+  priority: number
+  tags: string
 }
 
 interface Props {
@@ -64,6 +67,9 @@ export default function PlanForm({ plan, onClose }: Props) {
 
   function selectInboxTask(task: InboxTaskItem) {
     setName(task.content)
+    setDescription(task.description || '')
+    setPriority(task.priority || 4)
+    setTags(task.tags || '')
     setShowInboxPicker(false)
   }
 
