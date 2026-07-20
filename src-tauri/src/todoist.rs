@@ -215,10 +215,18 @@ pub async fn get_inbox_tasks(
     client: &reqwest::Client,
     token: &str,
 ) -> Result<Vec<InboxTask>, String> {
+    let projects = get_projects(client, token).await?;
+    let inbox_id = projects.iter().find(|p| p.name == "Inbox").map(|p| p.id.clone());
     let all = get_all_tasks(client, token).await?;
     Ok(all.into_iter()
         .filter(|t| t.parent_id.is_none())
-        .filter(|t| t.project_id.is_none() || t.project_id.as_deref() == Some(""))
+        .filter(|t| {
+            if let Some(ref iid) = inbox_id {
+                t.project_id.as_deref() == Some(iid.as_str())
+            } else {
+                t.project_id.is_none() || t.project_id.as_deref() == Some("")
+            }
+        })
         .map(|t| InboxTask {
             id: t.id,
             content: t.content,
