@@ -197,6 +197,8 @@ pub struct SubTaskInfo {
     pub checked: bool,
     pub parent_id: Option<String>,
     pub due: Option<DueDate>,
+    #[serde(default)]
+    pub project_id: Option<String>,
 }
 
 pub async fn get_all_tasks(
@@ -207,6 +209,27 @@ pub async fn get_all_tasks(
     let paginated: PaginatedResponse<SubTaskInfo> =
         serde_json::from_value(val).map_err(|e| format!("Parse error: {}", e))?;
     Ok(paginated.results)
+}
+
+pub async fn get_inbox_tasks(
+    client: &reqwest::Client,
+    token: &str,
+) -> Result<Vec<InboxTask>, String> {
+    let all = get_all_tasks(client, token).await?;
+    Ok(all.into_iter()
+        .filter(|t| t.parent_id.is_none())
+        .filter(|t| t.project_id.is_none() || t.project_id.as_deref() == Some(""))
+        .map(|t| InboxTask {
+            id: t.id,
+            content: t.content,
+        })
+        .collect())
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct InboxTask {
+    pub id: String,
+    pub content: String,
 }
 
 #[cfg(test)]

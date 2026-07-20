@@ -1166,3 +1166,15 @@ pub async fn toggle_review(
 
     Ok(SuccessResult { success: true })
 }
+
+#[tauri::command]
+pub async fn get_inbox_tasks(
+    state: State<'_, DbState>,
+) -> Result<Vec<todoist::InboxTask>, String> {
+    let client = reqwest::Client::new();
+    let token = {
+        let db = state.db.lock().map_err(|e| e.to_string())?;
+        get_token_from_state(&db)?
+    };
+    todoist::get_inbox_tasks(&client, &token).await
+}

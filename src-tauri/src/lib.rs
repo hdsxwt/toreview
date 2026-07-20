@@ -102,6 +102,7 @@ pub fn run() {
             commands::plans::sync_plan,
             commands::plans::sync_all_plans,
             commands::plans::toggle_review,
+            commands::plans::get_inbox_tasks,
             commands::stats::get_stats,
         ])
         .run(tauri::generate_context!())

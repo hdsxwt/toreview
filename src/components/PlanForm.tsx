@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { X, Loader2 } from 'lucide-react'
+import { X, Loader2, Inbox } from 'lucide-react'
 import { invoke } from '@tauri-apps/api/core'
 import type { PlanListItem } from '../types'
 
@@ -10,6 +10,11 @@ interface FormData {
   priority: number
   tags: string
   projectId: string
+}
+
+interface InboxTaskItem {
+  id: string
+  content: string
 }
 
 interface Props {
@@ -27,6 +32,9 @@ export default function PlanForm({ plan, onClose }: Props) {
   const [projects, setProjects] = useState<{ id: string; name: string }[]>([])
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
+  const [inboxTasks, setInboxTasks] = useState<InboxTaskItem[]>([])
+  const [loadingInbox, setLoadingInbox] = useState(false)
+  const [showInboxPicker, setShowInboxPicker] = useState(false)
 
   useEffect(() => {
     if (plan) {
@@ -41,6 +49,23 @@ export default function PlanForm({ plan, onClose }: Props) {
     }
     invoke<{ id: string; name: string }[]>('get_projects').then(ps => setProjects(ps.filter(p => p.name !== 'Inbox'))).catch(() => {})
   }, [plan])
+
+  async function loadInboxTasks() {
+    setLoadingInbox(true)
+    try {
+      const tasks = await invoke<InboxTaskItem[]>('get_inbox_tasks')
+      setInboxTasks(tasks)
+      setShowInboxPicker(true)
+    } catch (e) {
+      setError('Failed to load Inbox tasks')
+    }
+    setLoadingInbox(false)
+  }
+
+  function selectInboxTask(task: InboxTaskItem) {
+    setName(task.content)
+    setShowInboxPicker(false)
+  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
@@ -70,7 +95,16 @@ export default function PlanForm({ plan, onClose }: Props) {
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Name *</label>
+            <div className="flex items-center justify-between mb-1">
+              <label className="text-sm font-medium text-gray-700 dark:text-gray-300">Name *</label>
+              {!plan && (
+                <button type="button" onClick={loadInboxTasks} disabled={loadingInbox}
+                  className="flex items-center gap-1 text-xs text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300">
+                  {loadingInbox ? <Loader2 size={12} className="animate-spin" /> : <Inbox size={12} />}
+                  From Inbox
+                </button>
+              )}
+            </div>
             <input type="text" value={name} onChange={e => setName(e.target.value)}
               placeholder="e.g. Review Calculus Chapter 3"
               className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" autoFocus />
@@ -132,6 +166,29 @@ export default function PlanForm({ plan, onClose }: Props) {
           </div>
         </form>
       </div>
+
+      {showInboxPicker && (
+        <div className="fixed inset-0 bg-black/40 dark:bg-black/60 flex items-center justify-center z-[60]" onClick={() => setShowInboxPicker(false)}>
+          <div className="bg-white dark:bg-gray-800 rounded-xl shadow-xl w-full max-w-sm mx-4 p-5 max-h-80 flex flex-col" onClick={e => e.stopPropagation()}>
+            <div className="flex items-center justify-between mb-3">
+              <h3 className="text-sm font-semibold dark:text-gray-100">Select Inbox Task</h3>
+              <button onClick={() => setShowInboxPicker(false)} className="p-1 text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-300 rounded"><X size={18} /></button>
+            </div>
+            {inboxTasks.length === 0 ? (
+              <p className="text-sm text-gray-400 dark:text-gray-500 text-center py-8">No tasks in Inbox</p>
+            ) : (
+              <div className="overflow-y-auto flex-1 space-y-1">
+                {inboxTasks.map(task => (
+                  <button key={task.id} type="button" onClick={() => selectInboxTask(task)}
+                    className="w-full text-left px-3 py-2 rounded-lg text-sm text-gray-700 dark:text-gray-200 hover:bg-blue-50 dark:hover:bg-blue-900/30 truncate block">
+                    {task.content}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   )
 }
