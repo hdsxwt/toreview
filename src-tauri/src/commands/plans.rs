@@ -662,7 +662,7 @@ pub async fn create_plan(
     let plan_id = gen_id();
     let review_dates = ebbinghaus::generate_review_dates(&data.start_date);
     let tags_array: Vec<String> = data.tags.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
-    let subtask_priority = to_todoist_priority(ebbinghaus::inherit_priority(data.priority));
+    let subtask_priority = to_todoist_priority(data.priority);
     let (token, name, description, start_date, priority, tags_joined, project_id) = {
         let db = state.db.lock().map_err(|e| e.to_string())?;
         let t = get_token_from_state(&db)?;
@@ -834,7 +834,7 @@ pub async fn update_plan(
         let db = state.db.lock().map_err(|e| e.to_string())?;
         let token = get_token_from_state(&db)?;
         let tags_array: Vec<String> = data.tags.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
-        let subtask_priority = to_todoist_priority(ebbinghaus::inherit_priority(data.priority));
+        let subtask_priority = to_todoist_priority(data.priority);
         let parent_task_id: String = db.query_row(
             "SELECT parent_task_id FROM plans WHERE id = ?1", params![data.id], |row| row.get(0),
         ).map_err(|e| e.to_string())?;

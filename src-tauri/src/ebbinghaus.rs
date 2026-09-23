@@ -24,10 +24,6 @@ pub fn generate_review_dates(start_date: &str) -> Vec<ReviewDate> {
         .collect()
 }
 
-pub fn inherit_priority(parent_priority: i32) -> i32 {
-    std::cmp::min(parent_priority + 1, 4)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -42,21 +38,6 @@ mod tests {
         assert_eq!(dates[3].date, "2026-01-08");
         assert_eq!(dates[4].date, "2026-01-16");
         assert_eq!(dates[5].date, "2026-01-31");
-    }
-
-    #[test]
-    fn test_inherit_priority() {
-        assert_eq!(inherit_priority(1), 2);
-        assert_eq!(inherit_priority(2), 3);
-        assert_eq!(inherit_priority(3), 4);
-        assert_eq!(inherit_priority(4), 4);
-    }
-
-    #[test]
-    fn test_inherit_priority_clamps_at_4() {
-        // Any value should clamp: min(parent+1, 4)
-        assert_eq!(inherit_priority(5), 4);
-        assert_eq!(inherit_priority(10), 4);
     }
 
     #[test]
@@ -128,18 +109,5 @@ mod tests {
         // Total span: 30 days from start
         assert_eq!(dates[5].date, "2026-01-31");
         assert_eq!(dates[0].date, "2026-01-02");
-    }
-
-    #[test]
-    fn test_inherit_priority_zero() {
-        // Zero is below valid range but clamps
-        assert_eq!(inherit_priority(0), 1);
-    }
-
-    #[test]
-    fn test_inherit_priority_negative() {
-        // Negative values: min(-1+1, 4) = min(0, 4) = 0... but actually in Rust, min(0, 4) = 0
-        assert_eq!(inherit_priority(-1), 0);
-        assert_eq!(inherit_priority(-5), std::cmp::min(-4, 4));
     }
 }
